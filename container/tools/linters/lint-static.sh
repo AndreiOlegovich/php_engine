@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# version 0.3.0
+# version 0.3.1
 # Static analysis / code style for PHP via one-off Docker images.
 #
 # No host installs, no composer, no vendor/: tools run as versioned PHARs
@@ -368,9 +368,10 @@ FIX_FAILED_FLAG="--fix-failed"
 
 # csv_paths DIR : the files with findings in DIR/report.csv (phpcs
 # --report-csv), app-relative and sorted. The csv keeps every path whole;
-# the full report shortens a long one to "...".
+# the full report shortens a long one to "...". A row without a path (the
+# csv can end in an empty line) is left out.
 csv_paths() {
-  awk -F',' 'NR > 1 { gsub(/"/, "", $1); sub(/^\/app\//, "", $1); print $1 }' "$1/report.csv" 2>/dev/null | sort -u || true
+  awk -F',' 'NR > 1 { gsub(/"/, "", $1); sub(/^\/app\//, "", $1); if ($1 != "") print $1 }' "$1/report.csv" 2>/dev/null | sort -u || true
 }
 
 # save_failed_list DIR : the files in DIR/report.csv become the list
@@ -676,7 +677,7 @@ phpcs_counts() {
     "${EXTRA_MOUNT[@]}" \
     "$PHP_IMAGE" php /tools/phpcs.phar --standard="$EFF_STANDARD" --parallel="$PHPCS_PARALLEL" \
     --report=csv -- "$@" 2>/dev/null \
-    | awk -F',' 'NR > 1 { gsub(/"/, "", $1); n[$1]++ } END { for (f in n) printf "%d\t%s\n", n[f], f }' \
+    | awk -F',' 'NR > 1 { gsub(/"/, "", $1); if ($1 != "") n[$1]++ } END { for (f in n) printf "%d\t%s\n", n[f], f }' \
     || true
 }
 

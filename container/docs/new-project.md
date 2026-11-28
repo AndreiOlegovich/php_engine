@@ -88,7 +88,8 @@ The full list, with the defaults, is `container/site-profile.env.example`.
 the site, copy the old site in, fill the profile, the gate and the first
 commit, the sitemap, the page tests. `container/tools/onboard.sh` runs that
 step and prints the one after it; `container/tools/auto_onboard.sh` runs them
-all and asks when it needs the user. Both are wrappers around
+all and asks when it needs the user (`--yes`: every yes-or-no question is
+answered yes, except undo and the first commit). Both are wrappers around
 `container/tools/onboard.py`, where the steps are defined.
 
 ## First gate

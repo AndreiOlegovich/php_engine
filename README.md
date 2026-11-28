@@ -99,7 +99,10 @@ ways through them, all from the project folder:
    needs you: the old site's folder, the profile lines the pages suggest
    (write them, edit the file yourself, or stop), the site's public address,
    and whether to make the first commit. Run it again after a stop: it goes
-   on where the project is.
+   on where the project is. At the fixers of section 8, **a** runs all six
+   and accepts what they change. `auto_onboard.sh --yes` answers yes to every
+   yes-or-no question itself and says so, except undo and the first commit;
+   the folder, the hosting and the address are still asked.
 2. **`container/tools/onboard.sh`** runs one step and prints the next; the
    copy step takes the folder: `container/tools/onboard.sh /path/to/old-site/`.
 3. **By hand**: sections 4 to 10 give every command.

@@ -1,4 +1,4 @@
-# version 0.1.1
+# version 0.1.2
 """The starter fixture passes every checker; every broken file is reported.
 
 `starter_site/` is what a new project starts from: valid PHP 8.5, LF
@@ -121,9 +121,8 @@ def test_snake_case_call_is_reported(tmp_path: Path):
     assert "page.php" in result.stdout + result.stderr
 
 
-def test_redirected_page_is_reported(tmp_path: Path):
-    """A new page that matches a redirect source is unreachable at once."""
-    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+def redirected_about(tmp_path: Path) -> None:
+    """A repo whose staged /about/ page is the source of a redirect."""
     about = tmp_path / "container" / "src" / "about"
     about.mkdir(parents=True)
     (about / "index.php").write_text("<?php\n\n$title = 'About';\n", encoding="utf-8")
@@ -132,9 +131,36 @@ def test_redirected_page_is_reported(tmp_path: Path):
         encoding="utf-8",
     )
     subprocess.run(["git", "-C", str(tmp_path), "add", "container/src"], check=True)
+
+
+def git_repo_with_a_commit(tmp_path: Path) -> None:
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / "README.md").write_text("start\n", encoding="utf-8")
+    subprocess.run(["git", "-C", str(tmp_path), "add", "README.md"], check=True)
+    subprocess.run(
+        ["git", "-C", str(tmp_path), "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-qm", "start"],
+        check=True,
+    )
+
+
+def test_redirected_page_is_reported(tmp_path: Path):
+    """A new page that matches a redirect source is unreachable at once."""
+    git_repo_with_a_commit(tmp_path)
+    redirected_about(tmp_path)
     result = run([str(REPO_ROOT / "container/tools/check-no-redirected-pages.sh")], cwd=tmp_path)
     assert result.returncode == 1
     assert "/about/" in result.stdout + result.stderr
+
+
+def test_first_commit_lists_redirected_pages_and_passes(tmp_path: Path):
+    """The first commit imports an old site: its redirected pages are listed, not refused."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    redirected_about(tmp_path)
+    result = run([str(REPO_ROOT / "container/tools/check-no-redirected-pages.sh")], cwd=tmp_path)
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert "first commit: 1 imported page(s)" in result.stdout
+    report = tmp_path / "container" / "reports" / "redirected-pages.txt"
+    assert report.read_text(encoding="utf-8").startswith("/about/\t")
 
 
 def test_broken_site_lists_a_redirected_page():

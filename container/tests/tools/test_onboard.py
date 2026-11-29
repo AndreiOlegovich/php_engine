@@ -1,4 +1,4 @@
-# version 0.1.2
+# version 0.1.3
 """Tests for tools/onboard.py: the steps, found from the project, and the walk.
 
 The project is a tmp_path tree; Docker and the commands are replaced, so each
@@ -224,3 +224,31 @@ def test_enter_alone_or_a_word_is_no_answer(project: ob.Project, monkeypatch: py
     answers(monkeypatch, "", "yes", "u")
     assert ob.Walk(project).choose("? ", "yu") == "u"
     assert capsys.readouterr().out.count("Answer one of") == 2
+
+
+def test_all_runs_every_fixer_and_accepts_without_more_questions(project: ob.Project, ran: list[list[str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    answers(monkeypatch, "n", "a")  # section 8 not printed, then all fixers
+    monkeypatch.setattr(ob.Project, "git", lambda self, *args: subprocess.CompletedProcess(args, 1 if args[:2] == ("diff", "--cached") else 0, " a.php | 1 -\n 1 file changed\n", ""))
+    ob.Walk(project).before_gate()
+    assert all(fixer.command in ran for fixer in ob.FIXERS)
+    assert ["git", "checkout", "--", "container/src"] not in ran
+    assert ran.count(["git", "add", "--", "container/src"]) == sum(f.changes_files for f in ob.FIXERS)  # one per fixer that changes files
+
+
+def test_yes_asks_nothing_before_the_gate(project: ob.Project, ran: list[list[str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    put(project.src / "page.php", "<?php\n")
+    os.chmod(project.src / "page.php", 0o700)
+    put(project.src / "sitemap.xml", "<urlset/>\n")
+    answers(monkeypatch)  # no input at all: any question would stop the walk
+    monkeypatch.setattr(ob.Project, "git", lambda self, *args: subprocess.CompletedProcess(args, 1 if args[:2] == ("diff", "--cached") else 0, "", ""))
+    ob.Walk(project, yes=True).before_gate()
+    out = capsys.readouterr().out
+    assert "## 8. Fix, in this order" not in out and out.count("(--yes)") == 4
+    assert ob.MODE_FIX[0] in ran and all(fixer.command in ran for fixer in ob.FIXERS)
+    assert any(command[0] == "mv" and command[-1] == "backup/old-site/" for command in ran)
+
+
+def test_yes_still_asks_for_the_first_commit(project: ob.Project, monkeypatch: pytest.MonkeyPatch) -> None:
+    answers(monkeypatch)
+    with pytest.raises(ob.Stop):
+        ob.Walk(project, yes=True).choose("[y] run the first commit   [n] no   [q] stop: ", "yn")

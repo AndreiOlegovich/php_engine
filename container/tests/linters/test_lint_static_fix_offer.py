@@ -1,4 +1,4 @@
-# version 0.1.2
+# version 0.1.3
 """Tests for the --help examples, the --worktree flag, the -v file list and the --fix offer of
 container/tools/linters/lint-static.sh and its Python port lint-static.py.
 
@@ -12,8 +12,10 @@ failing files to container/log/phpcs-latest-commit-failed-list.log, and
 --fix-failed must fix exactly the files named there.
 
 Fixtures live in pytest's tmp_path: a fake worktree (git init, with
-container/src and a copy of phpcs.xml) stands in for a real one, so no
-test writes into the repository.
+container/src and plain PSR-12 as its phpcs.xml) stands in for a real one,
+so no test writes into the repository. The ruleset is not the site's copy:
+a site may exclude rules (a camelCaps method name, say) that these tests
+need phpcs to report.
 """
 
 import os
@@ -35,6 +37,8 @@ TIMEOUT = 600
 QUESTION = "[Y/n]"
 BROKEN_PHP = "<?php\n\n$title = 'a'.$title_suffix;\n"
 FIXED_PHP = "<?php\n\n$title = 'a' . $title_suffix;\n"
+# The engine's default ruleset, without the excludes a site adds.
+PSR12_RULESET = '<?xml version="1.0"?>\n<ruleset name="selftest">\n    <rule ref="PSR12"/>\n</ruleset>\n'
 BROKEN_PY = 'import os\nx = {  "a":1 }\n'
 FIXED_PY = 'x = {"a": 1}\n'
 
@@ -118,7 +122,7 @@ def worktree(tmp_path):
     root = tmp_path / "wt"
     src = root / "container" / "src"
     src.mkdir(parents=True)
-    shutil.copy(CONTAINER / "phpcs.xml", root / "container" / "phpcs.xml")
+    (root / "container" / "phpcs.xml").write_text(PSR12_RULESET, encoding="utf-8")
     (src / "broken.php").write_text(BROKEN_PHP, encoding="utf-8")
     git(root, "init", "-q")
     return root

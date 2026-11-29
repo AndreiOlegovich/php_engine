@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-# version 0.1.3
+# version 0.2.0
 """Onboard a project that new-project.sh made: README.md, sections 4 to 10.
 
 Three ways through the same steps:
 
   python3 container/tools/onboard.py              all of them in one run, asking when it
                                                   needs you (container/tools/auto_onboard.sh)
+  python3 container/tools/onboard.py --yes        the same, and every yes-or-no question is
+                                                  answered yes, except undo and the first
+                                                  commit; the old site's folder, the
+                                                  hosting and the address are still asked
   python3 container/tools/onboard.py step [ARG]   the step the project is at, then the next
                                                   one shown (container/tools/onboard.sh)
   python3 container/tools/onboard.py next         only where the project is
@@ -601,10 +605,11 @@ class Walk:
         "tests": "the page tests (README section 10)",
     }
 
-    def __init__(self, project: Project) -> None:
+    def __init__(self, project: Project, *, yes: bool = False) -> None:
         self.project = project
         self.run = Runner(project)
         self.gate_prepared = False
+        self.yes = yes  # --yes: a question with an automatic answer is not asked
 
     def ask(self, prompt: str) -> str:
         """One line from the user; what reached the terminal before the question is dropped."""
@@ -615,9 +620,13 @@ class Walk:
             print()
             raise Stop("No answer: stopping here.") from None
 
-    def choose(self, prompt: str, allowed: str) -> str:
+    def choose(self, prompt: str, allowed: str, auto: str = "") -> str:
         """One letter of allowed (lower case), alone on its line; q stops.
-        Anything else asks again: an empty line (Enter alone) is no answer."""
+        Anything else asks again: an empty line (Enter alone) is no answer.
+        With --yes, a question that has an automatic answer takes it and says so."""
+        if self.yes and auto:
+            print(f"\n{prompt}{auto}   (--yes)")
+            return auto
         while True:
             answer = self.ask(prompt).lower()
             if answer == "q":
@@ -634,33 +643,38 @@ class Walk:
         print(f"{count} files in container/src are executable but are no scripts: the copy kept the")
         print("modes of the old site. git would record every page and image as a program. The fix:")
         print_mode_fix()
-        if self.choose("[y] run these   [s] skip   [q] stop: ", "ys") == "y":
+        if self.choose("[y] run these   [s] skip   [q] stop: ", "ys", "y") == "y":
             step_modes(self.run)
 
     def before_gate(self) -> None:
         heading("Before the gate: README section 8")
         print("An imported site fails most checks at first; README section 8 gives the order")
         print("to fix them. The full gate reads every file and can take half an hour.")
-        if self.choose("[y] print README section 8   [n] go on   [q] stop: ", "yn") == "y":
+        if self.choose("[y] print README section 8   [n] go on   [q] stop: ", "yn", "n") == "y":
             print_section_8(self.project)
         self.offer_modes()
         if sitemaps := old_sitemaps(self.project):
             heading("The old sitemaps")
             print(f"The old site's sitemaps: {' '.join(p.name for p in sitemaps)}")
             print("Step 8 writes a new sitemap.xml; until then an old one with duplicate URLs fails the gate.")
-            if self.choose("[y] move them to backup/old-site/ (git-ignored)   [s] keep them   [q] stop: ", "ys") == "y":
+            if self.choose("[y] move them to backup/old-site/ (git-ignored)   [s] keep them   [q] stop: ", "ys", "y") == "y":
                 step_old_sitemaps(self.run)
         heading("The fixers of README section 8")
         print("\n".join(f"  {number}. {fixer.label}" for number, fixer in enumerate(FIXERS, 1)))
-        if self.choose("[y] run them one by one   [g] straight to the gate   [q] stop: ", "yg") == "g":
+        how = self.choose("[y] one by one   [a] all, each change accepted   [g] straight to the gate   [q] stop: ", "yag", "a")
+        if how == "g":
             return
+        self.run_fixers(ask=how == "y")
+
+    def run_fixers(self, *, ask: bool) -> None:
+        """The fixers in order; ask: each is offered, and what it changes is accepted or undone."""
         if not staged_src(self.project):
             print("\nFirst the files are staged once, so git can show what each fixer changes (nothing is committed):")
             self.run.run(["git", "add", "--", "container/src"])
         for number, fixer in enumerate(FIXERS, 1):
             heading(f"Fixer {number} of {len(FIXERS)}: {fixer.label}")
             print(f"    {shlex.join(fixer.command)}")
-            if self.choose("[y] run   [s] skip   [q] stop: ", "ys") == "s":
+            if ask and self.choose("[y] run   [s] skip   [q] stop: ", "ys") == "s":
                 continue
             self.run.run(fixer.command)
             if not fixer.changes_files:
@@ -670,7 +684,7 @@ class Walk:
             print("\n".join(stat_out[-3:]) if stat_out else "(no change)")
             if not stat_out:
                 continue
-            answer = self.accept_or_undo(len(stat_out) - 1)
+            answer = self.accept_or_undo(len(stat_out) - 1) if ask else "y"
             self.run.run(["git", "add", "--", "container/src"] if answer == "y" else ["git", "checkout", "--", "container/src"])
 
     def accept_or_undo(self, files: int) -> str:
@@ -717,7 +731,7 @@ class Walk:
         if lines:
             print("\nSuggested for container/site-profile.env (each is a piece of the page HTML or a value the files show):")
             print("\n".join(f"  {line}" for line in lines))
-            answer = self.choose("[y] write these lines   [e] edit the profile yourself   [q] stop: ", "ye")
+            answer = self.choose("[y] write these lines   [e] edit the profile yourself   [q] stop: ", "ye", "y")
         else:
             print("\nNothing certain enough to suggest.")
             answer = self.choose("[e] edit the profile yourself   [q] stop: ", "e")
@@ -811,6 +825,7 @@ class Walk:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(prog="onboard.py", description="Onboard a project that new-project.sh made (README.md, sections 4 to 10).")
     parser.add_argument("--root", type=Path, help="the project (default: the one this file lives in)")
+    parser.add_argument("--yes", action="store_true", help="the walk: answer yes to every yes-or-no question, except undo and the first commit")
     sub = parser.add_subparsers(dest="mode")
     one = sub.add_parser("step", help="run the step the project is at, then show the next")
     one.add_argument("argument", nargs="?", default="", help="the old site's folder (copy step) or the hosting (hosting step)")
@@ -832,7 +847,7 @@ def main(argv: list[str] | None = None) -> int:
     os.chdir(root)
     if args.mode == "step":
         return one_step(project, args.argument)
-    return Walk(project).walk()
+    return Walk(project, yes=args.yes).walk()
 
 
 if __name__ == "__main__":

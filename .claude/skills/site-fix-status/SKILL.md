@@ -24,6 +24,9 @@ A fix can exist without being on `main`. Check, in this order:
 2. Worktrees: `git worktree list --porcelain`, then `git -C <path> status --short`
    for each. Untracked files count.
 3. Stashes: `git stash list`, then `git stash show --name-only stash@{n}`.
+4. Approved worker tasks: `python3 container/tools/ai/merge_queue.py status`
+   ("waiting" means reviewed and approved, not merged: the user runs
+   `merge_queue.py merge`).
 ## Rule 4: live is not main
 A commit on `main` is live only after a deploy. Say "on main, not checked
 live" unless the user gave a log window or a URL to compare against.

@@ -46,6 +46,10 @@ An existing site's page work (`site-map`) or a tool change (`site-tooling`).
    read that row before you change the file.
 7. A failure that is the engine's, not the site's, is a bug: report it with the
    file and the command, and do not edit the engine's own test or fixture.
+8. When the gate is green, take the static-analysis baseline:
+   `python3 container/tools/linters/lint_baseline.py`. It writes the PHPStan
+   and Psalm configs and says whether every tool finished. Many findings:
+   go on with `site-lint-cleanup`; a FAILED tool is an engine gap (step 7).
 ## Done means
 `new-project.sh --check` prints "All checks passed" (or lists only the steps
 skipped for lack of Docker) and the first commit of the site passes the hooks.

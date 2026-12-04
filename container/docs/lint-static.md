@@ -71,6 +71,18 @@ echoed before every `phpcs`/`phpcbf` run. `BasePage.php`/`ArticlePage.php`
 are excluded there (their `Page.php` byte-parity is load-bearing); opt back
 in per run with `--fix-page` (uses a stripped temp copy of the ruleset).
 
+## The baseline of a whole site
+
+`python3 container/tools/linters/lint_baseline.py` runs every linter (php -l,
+phpcs, PHPStan, Psalm, the JS check, shellcheck) over the whole site once.
+It writes the PHPStan and Psalm configs above when they are missing, and it
+reports a tool that did not finish (out of memory, a fatal error, no Docker
+image) as FAILED with the line that says why, never as "Found 1 error". The
+findings go to `container/reports/lint-baseline/<date-time>/findings.tsv`,
+grouped in the summary by kind and by folder, so a cleanup can be split into
+tasks that do not share files. The workflow around it: the
+`site-lint-cleanup` skill.
+
 ## Usage
 
 ```bash

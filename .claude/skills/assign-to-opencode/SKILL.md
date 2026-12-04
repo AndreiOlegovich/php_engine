@@ -15,8 +15,8 @@ part of it.
 - A task without the phrase: do it yourself as usual.
 ## Done means on main
 The goal is the work merged into `main`, not a finished branch. Say "done" or
-"merged" only when `main` contains the commit (step 7 prints "on main" on a
-fresh run). Until then say "not on main yet" and print the commands that get
+"merged" only when `main` contains the commit (`merge_queue.py status`
+prints "on main"). Until then say "not on main yet" and print the commands that get
 it there. For a later "is it merged?" load `site-fix-status`.
 ## Workflow
 1. Name the task with a slug (lower case and dashes). The worker gets the new
@@ -77,12 +77,16 @@ it there. For a later "is it merged?" load `site-fix-status`.
    `getaddrinfo EAI_AGAIN`): send one `fix --message` that says so, names what
    exists, and says to check it and continue. Only `test -r` a key file, never
    read it.
-7. Done: as step 7 of `delegate-to-container`: the changed paths, the checks and
-   their results, the rounds, what the worker left for the host, then "not on
-   main yet" or "on main" checked from the host, and the explicit-path commit
-   and `merge --ff-only` commands for the user to run, followed by the image
-   copy when step 4 listed images. Never commit, merge or remove the worktree
-   yourself.
+7. Done: as step 7 of `delegate-to-container`: stage the reviewed paths,
+   `merge_queue.py approve <slug> --message-file <file>` (it runs the commit
+   hooks on the staged set), `merge_queue.py merge --dry-run` prints
+   "ready", then report "not on main yet" and the one command the user
+   runs: `python3 container/tools/ai/merge_queue.py merge`. Never commit,
+   merge or remove the worktree yourself, and never hand over a
+   hand-written commit script.
+8. Several tasks at once (a lint cleanup, a batch of pages): give each task
+   its own files, none shared with another open task (`site-lint-cleanup`),
+   approve each when reviewed, and hand over one `merge` for all of them.
 
 `delegate.py status` lists every task; `status <slug>` prints the last report
 again. State and logs: `container/reports/delegate/<slug>/`.

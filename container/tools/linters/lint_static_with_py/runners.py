@@ -1,4 +1,4 @@
-# version 0.2.0
+# version 0.2.1
 """Tool runners: phpstan, psalm, phpcs/phpcbf (+ phpcs re-check)."""
 
 from __future__ import annotations
@@ -56,7 +56,7 @@ def run_psalm(cfg: Config, paths: list[str]) -> int:
             )
             config = "/psalmcfg/psalm.xml"
             with open(os.path.join(psalm_cfg, "psalm.xml"), "w", encoding="utf-8") as fh:
-                fh.write(f'<?xml version="1.0"?>\n<psalm errorLevel="4" allFunctionsGlobal="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n  xmlns="https://getpsalm.org/schema/config">\n  <projectFiles>\n    <directory name="/app/{cfg.src_dir}" />\n  </projectFiles>\n</psalm>\n')
+                fh.write(f'<?xml version="1.0"?>\n<psalm errorLevel="4" allFunctionsGlobal="true" allConstantsGlobal="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n  xmlns="https://getpsalm.org/schema/config">\n  <projectFiles>\n    <directory name="/app/{cfg.src_dir}" />\n  </projectFiles>\n</psalm>\n')
         args = ["--no-cache", f"--config={config}"]
         if cfg.verbose:
             args.append("--show-info=true")

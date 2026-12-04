@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# version 0.4.0
+# version 0.4.1
 # Static analysis / code style for PHP via one-off Docker images.
 #
 # No host installs, no composer, no vendor/: tools run as versioned PHARs
@@ -889,7 +889,7 @@ for _t in "${TOOLS_LIST[@]}"; do
         echo "NOTE: no psalm.xml: run ./tools/generate-psalm-config.sh first, or psalm reports every variable an included file sets." >&2
         _psalm_config=/psalmcfg/psalm.xml
         printf '%s\n' '<?xml version="1.0"?>' \
-          '<psalm errorLevel="4" allFunctionsGlobal="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' \
+          '<psalm errorLevel="4" allFunctionsGlobal="true" allConstantsGlobal="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' \
           '  xmlns="https://getpsalm.org/schema/config">' \
           '  <projectFiles>' \
           "    <directory name=\"/app/$SRC_DIR\" />" \

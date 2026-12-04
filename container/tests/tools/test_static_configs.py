@@ -69,6 +69,7 @@ def test_generators_write_both_configs(tmp_path: Path) -> None:
     assert "src/.css" not in neon, "a hidden folder without PHP is not scanned"
     root = ET.parse(container / "psalm.xml").getroot()
     assert root.get("allFunctionsGlobal") == "true"
+    assert root.get("allConstantsGlobal") == "true"
     assert root.get("findUnusedCode") == "false"
     ns = {"p": "https://getpsalm.org/schema/config"}
     assert root.find("p:projectFiles/p:directory", ns).get("name") == "src"  # type: ignore[union-attr]

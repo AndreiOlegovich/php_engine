@@ -1,4 +1,4 @@
-# version 0.3.0
+# version 0.3.1
 """Tests for tools/htaccess_redirects.py (no Apache needed)."""
 
 import subprocess
@@ -113,3 +113,10 @@ def test_filter_drops_redirected_paths_and_keeps_the_rest(tmp_path: Path) -> Non
     assert result.stdout == "/kept.php\tb\n/\td\n"
     assert "skipped /user_profile/x.php" in result.stderr
     assert "(404)" in result.stderr
+
+
+@pytest.mark.parametrize(("line", "status"), [("Redirect permanent /a.php /b.php", 301), ("Redirect temp /a.php /b.php", 302), ("Redirect seeother /a.php /b.php", 303), ("Redirect /a.php /b.php", 302)])
+def test_redirect_status_words_and_the_default(line: str, status: int) -> None:
+    rules = hr.parse(line + "\n")
+    assert [(rule.status, rule.target) for rule in rules] == [(status, "/b.php")]
+    assert rules[0].matches("/a.php")

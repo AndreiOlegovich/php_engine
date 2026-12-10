@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version 0.1.0
+# version 0.2.0
 """Check the .htaccess files of a site against the hosting it goes to.
 
 A site is often downloaded from one hosting and uploaded to another, and an
@@ -74,6 +74,7 @@ IF_MOD_PHP = re.compile(r"^\s*<IfModule\s+(?:mod_php\d*\.c|mod_php\d*|php\d*_mod
 IF_END = re.compile(r"^\s*</IfModule\s*>", re.IGNORECASE)
 HANDLER = re.compile(r"^\s*(AddHandler|SetHandler|AddType)\s+(\S+)", re.IGNORECASE)
 PHP_HANDLER = re.compile(r"php", re.IGNORECASE)
+ERROR_DOCUMENT_URL = re.compile(r"^\s*ErrorDocument\s+(\d{3})\s+(https?://\S+)", re.IGNORECASE)
 ACCOUNT_PATH = re.compile(r"(?<![\w:/])/(?:home|var/www|usr/home|srv)/[^\s\"']+")
 SHOWN = 5
 
@@ -175,7 +176,11 @@ def target_problems(src: Path, hosting: Hosting) -> list[Finding]:
             if PHP_SETTING.match(line) and not hosting.mod_php and not depth:
                 found.append(Finding(rel, number, line.strip(), "PHP does not run as mod_php here: Apache answers 500 for every page", "wrap the PHP settings in <IfModule mod_php.c> ... </IfModule>, and set them in the hosting's PHP settings (or .user.ini) instead"))
             if hosting.tls_at_proxy and BARE_REDIRECT.match(line):
-                found.append(Finding(rel, number, line.strip(), "a Redirect to a bare path makes Apache answer with http://: the visitor makes a plain-HTTP hop", "a RewriteCond/RewriteRule pair with %{ENV:SITE_SCHEME}://%{HTTP_HOST}/new/ (the site-htaccess skill)", breaks=False))
+                found.append(Finding(rel, number, line.strip(), "a Redirect to a bare path makes Apache answer with http://: the visitor makes a plain-HTTP hop", "a RewriteCond/RewriteRule pair with %{ENV:SITE_SCHEME}://%{HTTP_HOST}/new/ (the site-htaccess skill); htaccess_convert_redirects.py rewrites a whole file", breaks=False))
+            error_document = ERROR_DOCUMENT_URL.match(line)
+            if error_document:
+                code = error_document.group(1)
+                found.append(Finding(rel, number, line.strip(), f"a full URL makes Apache answer every {code} with a 302 redirect to it: search engines see a redirect, and the address changes", f"a local path, such as ErrorDocument {code} /{code}.php: the page is served with status {code} at the requested address", breaks=False))
             if not line.lstrip().startswith("#") and ACCOUNT_PATH.search(line) and not REWRITE_RULE.match(line):
                 found.append(Finding(rel, number, line.strip(), "an absolute path of a hosting account: on another account it points nowhere", "a path relative to the site, or the hosting's own setting for it", breaks=False))
             handler = HANDLER.match(line)

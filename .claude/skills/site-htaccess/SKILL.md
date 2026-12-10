@@ -26,6 +26,8 @@ PHP pages (`site-map`), tools and tests (`site-tooling`).
      a rule for an image or CSS path never runs while the file exists;
    - on `nginx` no `.htaccess` is read: tell the user the rules must go into
      the hosting's server configuration, and write none.
+   - `ErrorDocument` names a local path (`ErrorDocument 404 /404.php`): a
+     full URL turns every 404 into a 302 redirect to it;
    `SITE_HOSTING` empty or `unknown`: use these portable forms and say that
    the target is not set.
 2. Write a redirect as a mod_rewrite pair, not as `Redirect` or `RedirectMatch`
@@ -42,7 +44,11 @@ PHP pages (`site-map`), tools and tests (`site-tooling`).
    file has no such line yet, add it there. The RewriteCond matches the full
    path, leading slash included, anchored. Groups it captures are `%1`, not
    `$1`. A gone page: `RewriteRule ^ - [R=404,L]`. An external target keeps
-   its own `https://`.
+   its own `https://`. A file that still has `Redirect` lines is converted
+   as a whole, not by hand:
+   `python3 container/tools/htaccess_convert_redirects.py container/src/.htaccess > /tmp/htaccess.new`
+   keeps each status and the folder prefix match, and names on stderr the
+   lines it drops (a repeated source, a self redirect) or keeps.
 3. Order: the block that sets the scheme and enforces HTTPS stays first; exact
    rules go before broader prefix rules; the trailing-slash rule stays last.
    Comment every non-obvious rule.

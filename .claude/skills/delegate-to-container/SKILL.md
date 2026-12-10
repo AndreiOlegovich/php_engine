@@ -17,8 +17,8 @@ worker gets the isolated worktree and the fixed model.
 - A task without the phrase: do it yourself as usual.
 ## Done means on main
 The goal is the work merged into `main`, not a finished branch. Say "done" or
-"merged" only when `main` contains the commit (step 7 prints "on main" on a
-fresh run). Until then say "not on main yet" and print the commands that get
+"merged" only when `main` contains the commit (`merge_queue.py status`
+prints "on main"). Until then say "not on main yet" and print the commands that get
 it there. For a later "is it merged?" load `site-fix-status`.
 ## Workflow
 1. Name the task with a slug (lower case and dashes). The worker gets the new
@@ -72,7 +72,12 @@ it there. For a later "is it merged?" load `site-fix-status`.
      `python3 container/tools/ai/copy_worktree_images.py <wt> --dry-run`
      and check that each image the pages reference exists (step 7 copies
      them).
-   - It does what the user asked, and nothing else.
+   - Pages the task changed: render them from the worktree and compare
+     with main, `container/tools/render-page.sh --tree <wt> --compare . <urls>`
+     (each page "whole"; "DIFFERENT" only where the fix should change it).
+     Query strings reach `$_GET`, so an XSS fix is checked with a probe URL.
+   - It does what the user asked, and nothing else, and only in its own
+     files: a path another open task owns waits for that task's merge.
 5. Problems: write a fix file under `/tmp/opencode/`, one bullet per issue with
    `file:line`, what is wrong and what to do, and send it into the same
    session, detached, then wait as in step 3:
@@ -102,39 +107,30 @@ it there. For a later "is it merged?" load `site-fix-status`.
    at the end of `container/reports/delegate/<slug>/detach.log`. `ECONNRESET` or
    `getaddrinfo EAI_AGAIN` is a network drop: send one `fix --message` that
    says so, names what exists, and says to check it and continue.
-7. Done: tell the user what changed, the checks and their results, the rounds,
-   and what the worker left for the host. First line of the report, checked
-   from the host: `git -C <wt> status --short` and
-   `git -C <main> log --oneline main..agent/<slug>`; anything listed is "not on
-   main yet", with the branch and the worktree. Print the commands for the
-   user to run (explicit paths, no `git add -A`, no hook bypass, no
-   attribution line):
+7. Done: stage exactly the paths you reviewed in the worktree
+   (`git -C <wt> add -- <paths>`; never `-A`), then approve the task with
+   its commit message (subject, empty line, body; no attribution line):
+   `python3 container/tools/ai/merge_queue.py approve <slug> --message-file /tmp/opencode/msg-<slug>.txt`
+   It refuses a path changed but not staged and an untracked file, and runs
+   the commit hooks on the staged set: the phpcs hook reads staged files
+   only, so a hook run before staging proves nothing. Fix what it reports
+   and approve again. Then `python3 container/tools/ai/merge_queue.py merge --dry-run`
+   must print "ready" for the task. Tell the user what changed, the checks
+   and their results, the rounds, and what the worker left for the host;
+   say "not on main yet" and give the one command the user runs:
    ```
-   git -C <wt> add <paths>
-   git -C <wt> commit -m "<subject>"
-   git -C <main> status --short        # must be clean: commit or stash first
-   git -C <main> merge --ff-only agent/<slug>
-   git -C <main> merge-base --is-ancestor agent/<slug> main && echo "on main"
+   python3 container/tools/ai/merge_queue.py merge
    ```
-   If the merge refuses because `main` moved, print `git -C <wt> rebase main`
-   before the merge line (it needs the work committed first). Do not
-   regenerate the sitemap in the worktree: every page would get a new date.
-   Images the dry run of step 4 listed: the merge carries the pages that use
-   them but not the images, and the deploy uploads the images of the main
-   checkout, so the site would answer 404. Print after the merge line:
-   ```
-   python3 container/tools/ai/copy_worktree_images.py <wt> --dry-run
-   python3 container/tools/ai/copy_worktree_images.py <wt>
-   ```
-   Exit 1 means an image of another size already exists in the main
-   checkout: ask the user, then `--overwrite` if the worker's one is wanted.
-   The next commit in the main checkout gets `container/docs/image-files.txt`
-   rewritten by the image-list hook; that file goes into the commit.
-   Clean up (`git worktree remove <wt>`, `git branch -d agent/<slug>`) only
-   after the last line prints "on main" and the image copy, if any, ended
-   with 0 differ: removing the worktree deletes the images not copied yet.
-   Never commit, merge or remove the worktree yourself: the user runs the
-   commands.
+   It commits each approved task, rebases it onto `main`, fast-forwards
+   `main`, copies the worker's new images (git-ignored, so the merge does not
+   carry them; an image that differs from main's keeps the worktree and says
+   what to decide), removes the worktree and deletes the branch. It skips a
+   task that is on `main` already, so a second run after a stop is safe.
+   Files a page writes while it renders (visit counters) go in
+   `SITE_MERGE_RESTORE` of the profile; approve and merge put them back.
+   Do not regenerate the sitemap in the worktree: every page would get a
+   new date. Never commit, merge or remove the worktree yourself: the user
+   runs `merge`.
 
 `delegate.py status` lists every task; `status <slug>` prints the last report
 again. State and logs: `container/reports/delegate/<slug>/`.

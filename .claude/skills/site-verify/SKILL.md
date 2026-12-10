@@ -16,6 +16,12 @@ uncommitted. Never `git add -A`.
 Never edit `.git/info/exclude`, `.gitignore` or another ignore file to make
 `git status` clean. Decide for each untracked file: commit or delete. Ignore
 rules are for generated or shared artifacts.
+## Run it before you hand it over
+Every command you give the user, you ran first the same way on the same
+state. The phpcs hook checks staged files only: stage, then
+`pre-commit run`. Work of an OpenCode worktree is handed over through
+`container/tools/ai/merge_queue.py` (approve, `merge --dry-run`, then the
+user's `merge`), never through a hand-written script.
 ## Command order in a hand-over
 List the commands in the order they run, as one block, with each check
 directly before the command it guards. Reread the block top to bottom: step N

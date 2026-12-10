@@ -22,6 +22,7 @@ folders belong to the site, and a tool or test reads them from the profile
 | Claude Code only: the message starts with "assign to opencode" (or "delegate to opencode") | `assign-to-opencode` |
 | OpenCode only: the message starts with "delegate to container" (or "give it to the container") | `delegate-to-container` |
 | The repo has just been copied for a new site, or its first commit fails the hooks | `new-site-onboarding` |
+| Fix all linter errors of a site, make it lint-clean (many findings, often through OpenCode) | `site-lint-cleanup` |
 
 ## Always
 
@@ -53,6 +54,16 @@ folders belong to the site, and a tool or test reads them from the profile
   after adding or removing pages.
 - Search file contents with `git grep -n`: it reads tracked files only.
   `grep -r` with lines also reads ignored data, so ask first.
+- A command you hand to the user is one you ran yourself first, the same
+  way, on the same state: the hooks on the staged set (the phpcs hook reads
+  staged files only), a merge with `merge_queue.py merge --dry-run`. A
+  command that may run twice skips the work already done. Write no
+  one-off commit scripts: approve each reviewed worktree with
+  `container/tools/ai/merge_queue.py approve`, and the user runs `merge`.
+- Before you count findings of PHPStan or Psalm, the site has
+  `container/phpstan.neon` and `container/psalm.xml` and the tool finished:
+  `container/tools/linters/lint_baseline.py` checks both. A count without
+  them is mostly false.
 - What each commit hook on `container/src` means and how to fix it:
   `container/docs/site-checks.md`.
 

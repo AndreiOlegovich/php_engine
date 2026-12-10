@@ -30,6 +30,9 @@ venv/
 *.swp
 *.swo
 .DS_Store
+# Mac archive junk: resource forks unpacked from a zip
+__MACOSX/
+._*
 Thumbs.db
 
 # Sitemap backups: generate-sitemap.sh keeps them in backup/ at the repo root,

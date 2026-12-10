@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# version 0.0.12
+# version 0.1.0
 # Regenerate a sitemap from the .php files under src/, in the same format
 # as src/sitemap.xml:
 #
@@ -30,6 +30,9 @@
 # name rule is read from sitemap-excludes.conf next to it (prune / dirname /
 # filename lines). Files holding the draft marker (SITE_DRAFT_MARKER, default
 # "draft") are skipped wherever they live; deploy-ftp.sh skips the same files.
+# A page whose URL is the source of a redirect or status rule in
+# src/.htaccess (a moved page left behind, a 410) is skipped too, through
+# htaccess_redirects.py filter: a sitemap must list only URLs that answer 200.
 #
 # Mapping (relative to src_dir):
 #   index.php             -> BASE_URL/                    priority 1.00
@@ -73,7 +76,8 @@ if [ -f "$OUT" ]; then
 fi
 
 TMP_OUT="$OUT.tmp.$$"
-trap 'rm -f -- "$TMP_OUT"' EXIT
+PAGES="$OUT.pages.$$"
+trap 'rm -f -- "$TMP_OUT" "$PAGES"' EXIT
 
 xml_escape() {
   sed -e 's/&/\&amp;/g' -e 's/</\&lt;/g' -e 's/>/\&gt;/g' \
@@ -123,21 +127,40 @@ fi
 FIND_ARGS+=(-type f -name "*.php")
 for n in "${SKIP_FILES[@]}"; do FIND_ARGS+=(! -name "$n"); done
 DRAFT_MARKER="${SITE_DRAFT_MARKER:-draft}"
+
+# One "URL path<TAB>file" line per page, in sorted file order.
 while IFS= read -r file; do
   rel="${file#"$SRC_DIR"/}"
-  base="$(basename "$rel")"
-
   if [[ "$rel" == "index.php" ]]; then
-    loc="$BASE_URL/"
+    path="/"
+  elif [[ "$(basename "$rel")" == "index.php" ]]; then
+    path="/${rel%/index.php}/"
+  else
+    path="/$rel"
+  fi
+  printf '%s\t%s\n' "$path" "$file"
+done < <(LC_ALL=C find -P "$SRC_DIR" "${FIND_ARGS[@]}" -print0 \
+  | xargs -0 grep -L -Z -F -e "$DRAFT_MARKER" -- | tr '\0' '\n' | LC_ALL=C sort) > "$PAGES"
+
+# Drop the sources of redirect and status rules. A failed filter stops the
+# run, so the old sitemap stays instead of an empty one.
+redirected=0
+if [ -f "$SRC_DIR/.htaccess" ]; then
+  before=$(wc -l < "$PAGES")
+  python3 "$SCRIPT_DIR/htaccess_redirects.py" filter "$SRC_DIR/.htaccess" < "$PAGES" > "$PAGES.kept"
+  mv -f -- "$PAGES.kept" "$PAGES"
+  redirected=$((before - $(wc -l < "$PAGES")))
+fi
+
+while IFS=$'\t' read -r path file; do
+  if [[ "$path" == "/" ]]; then
     prio="1.00"
-  elif [[ "$base" == "index.php" ]]; then
-    loc="$BASE_URL/${rel%/index.php}/"
+  elif [[ "$path" == */ ]]; then
     prio="0.90"
   else
-    loc="$BASE_URL/$rel"
     prio="0.80"
   fi
-  loc="$(printf '%s' "$loc" | url_encode_spaces | xml_escape)"
+  loc="$(printf '%s' "$BASE_URL$path" | url_encode_spaces | xml_escape)"
   lastmod="$(date -u -r "$file" +"%Y-%m-%dT%H:%M:%S+00:00")"
 
   echo "<url>"
@@ -147,12 +170,11 @@ while IFS= read -r file; do
   echo "  <priority>$prio</priority>"
   echo "</url>"
   count=$((count + 1))
-done < <(LC_ALL=C find -P "$SRC_DIR" "${FIND_ARGS[@]}" -print0 \
-  | xargs -0 grep -L -Z -F -e "$DRAFT_MARKER" -- | tr '\0' '\n' | LC_ALL=C sort)
+done < "$PAGES"
 
 echo "</urlset>"
 total=$(find -P "$SRC_DIR" -type f -name "*.php" | wc -l)
-echo "Wrote $count URLs to $OUT ($((total - count)) skipped) " >&2
+echo "Wrote $count URLs to $OUT ($((total - count)) skipped, $redirected of them redirect or status sources in .htaccess)" >&2
 } > "$TMP_OUT"
 
 # Validate XML
@@ -168,11 +190,13 @@ mv -f -- "$TMP_OUT" "$OUT"
 # the file just written: with a custom output path site_index.py would read the
 # old sitemap and overwrite the export with stale data. A failed export fails
 # the run; a skipped one leaves the previous export alone.
-if [ "$OUT" = "$SRC_DIR/sitemap.xml" ] && [ -f "$SCRIPT_DIR/search/site_index.py" ]; then
+if [ "$OUT" != "$SRC_DIR/sitemap.xml" ]; then
+  echo "search export skipped: $OUT is not $SRC_DIR/sitemap.xml, so site_index.py would read the old sitemap." >&2
+elif [ ! -f "$SCRIPT_DIR/search/site_index.py" ]; then
+  echo "search export skipped: $SCRIPT_DIR/search/site_index.py is missing." >&2
+else
   if ! python3 "$SCRIPT_DIR/search/site_index.py" --src "$SRC_DIR" --search "$SRC_DIR/search"; then
     echo "ERROR: the search export could not be rebuilt; $OUT is in place but search data is stale." >&2
     exit 1
   fi
-else
-  echo "search export skipped: $OUT is not $SRC_DIR/sitemap.xml, so site_index.py would read the old sitemap." >&2
 fi

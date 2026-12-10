@@ -1,4 +1,4 @@
-# version 0.1.0
+# version 0.2.0
 """Tests for tools/php_deps.py: the functions and classes a site uses that its PHP lacks.
 
 Regression: an imported site called easter_days() (the calendar extension),
@@ -128,3 +128,60 @@ def test_a_missing_image_is_a_setup_error(tmp_path: Path, capsys: pytest.Capture
     code = pd.main(["--src", str(src), "--image", "php-deps-no-such-image:0", "--profile", str(src / "none.env")])
     assert code == 2
     assert "no image php-deps-no-such-image:0" in capsys.readouterr().err
+
+
+SHELL_PHP = """PHP 8.2.36 (cli) (built: Nov 19 2026 15:04:12) (NTS)
+Zend Engine v4.2.36, Copyright (c) Zend Technologies
+    with Zend OPcache v8.2.36, Copyright (c), by Zend Technologies
+[PHP Modules]
+calendar
+Core
+imap
+Zend OPcache
+
+[Zend Modules]
+Zend OPcache
+"""
+
+
+def test_host_php_reads_version_and_modules_in_either_order() -> None:
+    version, extensions = pd.host_php(SHELL_PHP)
+    assert version == "8.2" and extensions == {"calendar", "core", "imap", "opcache"}
+    head, modules = SHELL_PHP.split("[PHP Modules]")
+    assert pd.host_php("[PHP Modules]" + modules + head) == (version, extensions)
+
+
+def test_host_php_takes_a_plain_list() -> None:
+    assert pd.host_php("calendar gd mbstring") == ("", {"calendar", "gd", "mbstring"})
+
+
+def test_unknown_counts_as_not_known() -> None:
+    assert not pd.known("unknown") and not pd.known(" ") and pd.known("8.5")
+
+
+def test_the_report_warns_when_the_hosting_runs_another_php(capsys: pytest.CaptureFixture[str]) -> None:
+    result = {"files": 1, "php": "8.5.11", "unreadable": 0, "extensions": ["Core"], "functions": {}, "classes": {}}
+    pd.report(result, "img", {"core"}, "8.2")
+    out = capsys.readouterr().out
+    assert 'the hosting runs PHP 8.2, the image PHP 8.5: set SITE_PHP_VERSION="8.2"' in out
+    pd.report(result, "img", {"core"}, "8.5")
+    assert "WARNING" not in capsys.readouterr().out
+
+
+HOSTING_PHP = TOOLS.parent / "docs" / "hosting-php"
+
+
+@pytest.mark.parametrize("name", sorted(path.name for path in HOSTING_PHP.glob("*.txt")))
+def test_the_stored_hosting_outputs_are_readable(name: str) -> None:
+    version, extensions = pd.host_php((HOSTING_PHP / name).read_text(encoding="utf-8"))
+    assert {"core", "standard", "date"} <= extensions
+    assert "zend" not in extensions and not any(" " in ext for ext in extensions)
+    assert name in (HOSTING_PHP / "README.md").read_text(encoding="utf-8")
+    if "shell-php82" in name:
+        assert version == "8.2"
+
+
+def test_the_dreamhost_site_and_shell_php_differ_as_the_readme_says() -> None:
+    site = pd.host_php((HOSTING_PHP / "dreamhost-php85.txt").read_text(encoding="utf-8"))[1]
+    shell = pd.host_php((HOSTING_PHP / "dreamhost-shell-php82.txt").read_text(encoding="utf-8"))[1]
+    assert site - shell == {"lexbor", "uri"} and shell - site == {"imap", "pspell"}

@@ -1,4 +1,4 @@
-# version 0.1.3
+# version 0.2.0
 """Tests for tools/onboard.py: the steps, found from the project, and the walk.
 
 The project is a tmp_path tree; Docker and the commands are replaced, so each
@@ -93,7 +93,11 @@ def test_the_steps_follow_the_project(project: ob.Project, docker: dict[str, boo
     assert ob.current(project).step == "hosting"
     project.set_profile_line('SITE_HOSTING="beget"')
     state = ob.current(project)
-    assert state.step == "gate" and "the hosting is beget" in state.done
+    assert state.step == "php" and "the hosting is beget" in state.done
+    project.set_profile_line('SITE_HOST_PHP_VERSION="8.5"')
+    project.set_profile_line('SITE_HOST_PHP_EXTENSIONS="calendar gd"')
+    state = ob.current(project)
+    assert state.step == "gate" and "the hosting runs PHP 8.5" in state.done
     project.git("add", "container/src/index.php")
     project.git("-c", "user.name=t", "-c", "user.email=t@example.com", "commit", "-q", "-m", "first")
     assert ob.current(project).step == "sitemap"
@@ -252,3 +256,58 @@ def test_yes_still_asks_for_the_first_commit(project: ob.Project, monkeypatch: p
     answers(monkeypatch)
     with pytest.raises(ob.Stop):
         ob.Walk(project, yes=True).choose("[y] run the first commit   [n] no   [q] stop: ", "yn")
+
+
+HOST_PHP = """PHP 8.2.36 (cli) (built: Nov 19 2026 15:04:12) (NTS)
+Copyright (c) The PHP Group
+Zend Engine v4.2.36, Copyright (c) Zend Technologies
+    with Zend OPcache v8.2.36, Copyright (c), by Zend Technologies
+[PHP Modules]
+calendar
+Core
+gd
+Zend OPcache
+
+[Zend Modules]
+Zend OPcache
+"""
+
+
+def test_an_unknown_hosting_skips_the_php_step(project: ob.Project, docker: dict[str, bool]) -> None:
+    put(project.src / "index.php", "<?php\n\necho 'old home';\n")
+    project.set_profile_line('SITE_PAGE_MARKERS="bottomid"')
+    project.set_profile_line('SITE_HOSTING="unknown"')
+    state = ob.current(project)
+    assert state.step == "gate" and "the hosting's PHP is not known yet" in state.done
+
+
+def test_the_php_step_writes_version_and_extensions(project: ob.Project, ran: list[list[str]], capsys: pytest.CaptureFixture[str]) -> None:
+    project.set_profile_line('SITE_PHP_VERSION="8.5"')
+    put(project.root / "host-php.txt", HOST_PHP)
+    assert ob.step_php(ob.Runner(project), str(project.root / "host-php.txt")) == 0
+    profile = project.profile()
+    assert profile["SITE_HOST_PHP_VERSION"] == "8.2"
+    assert profile["SITE_HOST_PHP_EXTENSIONS"] == "calendar core gd opcache"
+    out = capsys.readouterr().out
+    assert "the hosting runs PHP 8.2, the local image PHP 8.5" in out
+    assert ["python3", "container/tools/php_deps.py"] in ran
+
+
+def test_the_php_step_refuses_a_file_without_modules(project: ob.Project, ran: list[list[str]]) -> None:
+    put(project.root / "host-php.txt", HOST_PHP.split("[PHP Modules]", maxsplit=1)[0])
+    assert ob.step_php(ob.Runner(project), str(project.root / "host-php.txt")) == 2
+    assert not project.profile().get("SITE_HOST_PHP_EXTENSIONS")
+    assert not ran
+
+
+def test_the_php_step_takes_unknown(project: ob.Project, ran: list[list[str]]) -> None:
+    assert ob.step_php(ob.Runner(project), "unknown") == 0
+    assert project.profile()["SITE_HOST_PHP_EXTENSIONS"] == "unknown"
+    assert not ran
+
+
+def test_the_walk_asks_for_the_php_file(project: ob.Project, ran: list[list[str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+    answers(monkeypatch, "u")
+    assert ob.Walk(project).step("php")
+    assert "ls -d /usr/local/php*/bin/php" in capsys.readouterr().out
+    assert project.profile()["SITE_HOST_PHP_EXTENSIONS"] == "unknown"

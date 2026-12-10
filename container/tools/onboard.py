@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version 0.3.0
+# version 0.4.0
 """Onboard a project that new-project.sh made: README.md, sections 4 to 10.
 
 Three ways through the same steps:
@@ -27,6 +27,10 @@ runs, so a step done by hand counts too:
             suggests lines; the walk writes them on yes
   hosting   SITE_HOSTING is not set: the hosting the site is uploaded to (ARG:
             its name), then htaccess_hosting.py checks .htaccess against it
+  php       SITE_HOST_PHP_EXTENSIONS is not set: the php -v and php -m output
+            of the PHP the site runs on that hosting (ARG: the file that holds
+            it, or unknown), then php_deps.py checks the site against it;
+            skipped when the hosting is unknown
   gate      no commit yet: first README section 8 (modes, old sitemaps, the
             PHPStan and Psalm configs, the fixers one by one), then
             new-project.sh --check, then the first commit of README section 9
@@ -49,6 +53,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import php_deps
+
 HERE = Path(__file__).resolve().parent
 OWN_ROOT = HERE.parents[1]
 
@@ -69,6 +75,17 @@ HOSTINGS = (
     ("litespeed", "LiteSpeed"),
     ("nginx", "nginx only (reads no .htaccess)"),
     ("unknown", "not decided yet"),
+)
+# How to get the output the php step reads. The php command over SSH is often
+# the server's default PHP, not the one the panel gives the site.
+HOST_PHP_HOWTO = (
+    "On the hosting, take the PHP the site runs, not the shell's php: the hosting panel",
+    "names the site's PHP version, and the php command over SSH is often another one.",
+    "List the versions there and run the site's one by its path, e.g. for 8.5:",
+    "  ls -d /usr/local/php*/bin/php      (or: which -a php)",
+    "  /usr/local/php85/bin/php -v > host-php.txt && /usr/local/php85/bin/php -m >> host-php.txt",
+    "Without SSH, a phpinfo() page shows both (delete the page right after).",
+    "Copy host-php.txt into the project root.",
 )
 MODE_FIX = (
     ["find", "container/src", "-type", "f", "-exec", "chmod", "644", "{}", "+"],
@@ -249,6 +266,7 @@ def current(project: Project) -> State:
         ("copy", lambda: not src_is_stub(project), "the old site is in container/src"),
         ("discover", lambda: not profile_untouched(project), "the profile is filled"),
         ("hosting", lambda: bool(hosting), f"the hosting is {hosting}"),
+        ("php", lambda: hosting == "unknown" or bool(profile.get("SITE_HOST_PHP_EXTENSIONS", "").strip()), host_php_done(profile)),
         ("gate", lambda: project.git("rev-parse", "-q", "--verify", "HEAD").returncode == 0, "the first commit is made"),
         ("sitemap", (project.src / "sitemap.xml").is_file, "the sitemap exists"),
     )
@@ -260,6 +278,14 @@ def current(project: Project) -> State:
         if done:
             state.done.append(done)
     return state
+
+
+def host_php_done(profile: dict[str, str]) -> str:
+    """What the done list says about the php step."""
+    version = profile.get("SITE_HOST_PHP_VERSION", "")
+    if profile.get("SITE_HOSTING") == "unknown" or not php_deps.known(profile.get("SITE_HOST_PHP_EXTENSIONS", "")):
+        return "the hosting's PHP is not known yet"
+    return f"the hosting runs PHP {version}" if php_deps.known(version) else "the hosting's PHP extensions are known"
 
 
 # --- what each step is, for next -------------------------------------------
@@ -298,14 +324,21 @@ def step_info(step: str, profile: dict[str, str]) -> StepInfo:
             ((False, f"set SITE_HOSTING in container/site-profile.env ({hostings}), then check the .htaccess files against it:"), (True, "python3 container/tools/htaccess_hosting.py")),
             " <hosting>",
         ),
+        "php": StepInfo(
+            "6",
+            "the PHP version and extensions of that hosting",
+            "6",
+            (*((False, line) for line in HOST_PHP_HOWTO), (False, "then:"), (True, "container/tools/onboard.sh host-php.txt"), (False, "or, while the hosting is not reachable: container/tools/onboard.sh unknown")),
+            " host-php.txt",
+        ),
         "gate": StepInfo(
-            "6 and 7",
+            "7 and 8",
             "the gate, then the first commit",
             "7 to 9",
             ((False, "first fix in the order of README section 8, then:"), (True, "container/tools/new-project.sh --check"), (False, "until it prints All checks passed, then the first commit (README section 9):"), (True, f'git add -- {" ".join(COMMIT_PATHS)} && git commit -m "Start {profile.get("SITE_NAME", "<site>")}"')),
         ),
-        "sitemap": StepInfo("8", "generate the sitemap", "10", ((True, f"(cd container && BASE_URL={shlex.quote(profile.get('SITE_URL', EXAMPLE_URL))} tools/generate-sitemap.sh)"),)),
-        "tests": StepInfo("8", "test the pages", "10", ((True, "container/tests/run_test.sh -y sitemap internal_links img_src content_loaded"), (False, "the onboarding ends here: README sections 11 (design files) and 12 (deploy) follow"))),
+        "sitemap": StepInfo("9", "generate the sitemap", "10", ((True, f"(cd container && BASE_URL={shlex.quote(profile.get('SITE_URL', EXAMPLE_URL))} tools/generate-sitemap.sh)"),)),
+        "tests": StepInfo("9", "test the pages", "10", ((True, "container/tests/run_test.sh -y sitemap internal_links img_src content_loaded"), (False, "the onboarding ends here: README sections 11 (design files) and 12 (deploy) follow"))),
     }
     return infos[step]
 
@@ -317,7 +350,7 @@ def show_next(project: Project, state: State) -> None:
     print(f"Project {project.slug()}, {project.root}")
     if state.done:
         print(f"Done: {', '.join(state.done)}.")
-    print(f"\nNext, step {info.number} of 8: {info.what} (README section {info.section})\n")
+    print(f"\nNext, step {info.number} of 9: {info.what} (README section {info.section})\n")
     print(f"  recommended:    {go}container/tools/auto_onboard.sh")
     print("                  all the remaining steps; it asks when it needs you")
     print(f"  this step only: {go}container/tools/onboard.sh{info.argument}")
@@ -423,6 +456,39 @@ def step_hosting(run: Runner, name: str) -> int:
     run.project.set_profile_line(f'SITE_HOSTING="{name}"')
     print(f'written: SITE_HOSTING="{name}" in container/site-profile.env')
     run.run(["python3", "container/tools/htaccess_hosting.py"])  # breaking rules stop the gate, not this step
+    return 0
+
+
+def step_php(run: Runner, argument: str) -> int:
+    """Write SITE_HOST_PHP_VERSION and SITE_HOST_PHP_EXTENSIONS from a file, then check the site."""
+    project = run.project
+    if argument.strip().lower() == "unknown":
+        project.set_profile_line('SITE_HOST_PHP_VERSION="unknown"')
+        project.set_profile_line('SITE_HOST_PHP_EXTENSIONS="unknown"')
+        print('written: SITE_HOST_PHP_VERSION="unknown" and SITE_HOST_PHP_EXTENSIONS="unknown"; run this step again when the hosting is reachable')
+        return 0
+    path = Path(argument).expanduser()
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    if not path.is_file():
+        print(f"ERROR: {argument} is no file", file=sys.stderr)
+        return 2
+    version, extensions = php_deps.host_php(path.read_text(encoding="utf-8", errors="replace"))
+    if not extensions:
+        print(f"ERROR: {argument} holds no [PHP Modules] list: put the php -m output of the site's PHP in it", file=sys.stderr)
+        return 2
+    if version:
+        project.set_profile_line(f'SITE_HOST_PHP_VERSION="{version}"')
+    else:
+        print("WARNING: no php -v line in the file: the hosting's PHP version stays unknown")
+    project.set_profile_line(f'SITE_HOST_PHP_EXTENSIONS="{" ".join(sorted(extensions))}"')
+    print(f"written: {len(extensions)} extensions" + (f" of PHP {version}" if version else "") + " in container/site-profile.env")
+    local = project.profile().get("SITE_PHP_VERSION", php_deps.DEFAULT_PHP)
+    if version and version != local:
+        print(f"WARNING: the hosting runs PHP {version}, the local image PHP {local}. Is {version} the PHP the panel gives the")
+        print(f"  site? Then set SITE_PHP_VERSION=\"{version}\" and rebuild; if it is the shell's default, run the site's own")
+        print("  PHP by its path and this step again.")
+    run.run(["python3", "container/tools/php_deps.py"])  # what it finds is fixed later, not in this step
     return 0
 
 
@@ -557,6 +623,14 @@ def one_hosting(_project: Project, run: Runner, argument: str) -> int | None:
     return 2 if step_hosting(run, argument) else None
 
 
+def one_php(_project: Project, run: Runner, argument: str) -> int | None:
+    if not argument:
+        print("\n".join(HOST_PHP_HOWTO))
+        print("Then: container/tools/onboard.sh host-php.txt   (or: container/tools/onboard.sh unknown)")
+        return 2
+    return 2 if step_php(run, argument) else None
+
+
 def one_gate(project: Project, run: Runner, _argument: str) -> int | None:
     if step_static_configs(project, run):
         return 1
@@ -588,6 +662,7 @@ ONE_STEP = {
     "copy": one_copy,
     "discover": one_discover,
     "hosting": one_hosting,
+    "php": one_php,
     "gate": one_gate,
     "sitemap": one_sitemap,
     "tests": one_tests,
@@ -618,6 +693,7 @@ class Walk:
         "copy": "copy the old site in (README section 5)",
         "discover": "let the pages suggest the profile (README section 6)",
         "hosting": "the hosting the site goes to (README section 6)",
+        "php": "the PHP of that hosting (README section 6)",
         "gate": "the gate and the first commit (README sections 7 to 9)",
         "sitemap": "the sitemap (README section 10)",
         "tests": "the page tests (README section 10)",
@@ -783,6 +859,16 @@ class Walk:
         step_hosting(self.run, HOSTINGS[int(answer) - 1][0])
         return True
 
+    def on_php(self) -> bool:
+        print("\n".join(HOST_PHP_HOWTO))
+        answer = self.ask("The file with that output, u if the hosting is not reachable yet, or q to stop: ")
+        if answer == "q":
+            raise Stop("Stopped.")
+        if not answer:
+            return True
+        step_php(self.run, "unknown" if answer == "u" else answer)
+        return True
+
     def on_gate(self) -> bool:
         if not self.gate_prepared:
             self.gate_prepared = True
@@ -852,7 +938,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--yes", action="store_true", help="the walk: answer yes to every yes-or-no question, except undo and the first commit")
     sub = parser.add_subparsers(dest="mode")
     one = sub.add_parser("step", help="run the step the project is at, then show the next")
-    one.add_argument("argument", nargs="?", default="", help="the old site's folder (copy step) or the hosting (hosting step)")
+    one.add_argument("argument", nargs="?", default="", help="the old site's folder (copy step), the hosting (hosting step) or the php -v and php -m output (php step)")
     show = sub.add_parser("next", help="show where the project is")
     show.add_argument("--id", action="store_true", help="only the step, as one word")
     args = parser.parse_args(argv)

@@ -80,7 +80,8 @@ pages render; copy the lines that are right.
 | `SITE_TAG_MARKERS` | named pieces of the page HTML, such as the top menu, that `test_content_loaded.py --tag <name>` looks for; none by default |
 | `SITE_HOSTING` | the hosting the site is uploaded to (`beget`, `dreamhost`, `apache-proxy`, `apache-tls`, `litespeed`, `nginx`, `unknown`); `htaccess_hosting.py`, the gate and a commit hook check the `.htaccess` files against it |
 | `SITE_FEED_DIR` | the folder of the article feed |
-| `SITE_PHP_VERSION` | the PHP version of the site |
+| `SITE_PHP_VERSION` | the PHP version of the site's local image; it should be the hosting's |
+| `SITE_HOST_PHP_VERSION`, `SITE_HOST_PHP_EXTENSIONS` | the PHP version and extensions the hosting gives the site, from `php -v` and `php -m` of the site's PHP there (not the shell's default `php`); the onboarding's php step writes them, `php_deps.py` uses them |
 
 The full list, with the defaults, is `container/site-profile.env.example`.
 

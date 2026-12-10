@@ -13,7 +13,12 @@ rule becomes a regex over the full URL path, leading slash included.
 Usage (any working directory):
   python3 container/tools/htaccess_redirects.py list [HTACCESS]
   python3 container/tools/htaccess_redirects.py match HTACCESS URL_PATH...
+  python3 container/tools/htaccess_redirects.py filter HTACCESS < lines
 Exit for match: 0 none of the paths is redirected, 1 at least one is.
+filter reads tab-separated lines whose first field is a URL path, prints the
+lines no rule matches and names each dropped path on stderr; it always exits
+0. generate-sitemap.sh uses it, so a redirect or gone source never lands in
+the sitemap.
 """
 
 from __future__ import annotations
@@ -115,6 +120,16 @@ def main(argv: list[str]) -> int:
                 print(f"{path}\tline {rule.line}\t{rule.status}\t{rule.pattern}")
                 hit = True
         return 1 if hit else 0
+    if argv[:1] == ["filter"] and len(argv) == 2:
+        rules = load(Path(argv[1]))
+        for line in sys.stdin:
+            path = line.rstrip("\n").split("\t", 1)[0]
+            found = next(matching(rules, path), None)
+            if found is None:
+                sys.stdout.write(line)
+            else:
+                print(f"skipped {path}: .htaccess line {found.line} ({found.status})", file=sys.stderr)
+        return 0
     print(__doc__, file=sys.stderr)
     return 2
 

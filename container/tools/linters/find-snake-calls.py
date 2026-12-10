@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version 0.1.1
+# version 0.2.1
 """Find snake_case method calls that miss the camelCase engine APIs.
 
 phpcs only checks method *declarations*; a page calling
@@ -19,7 +19,7 @@ Usage:
   ./find-snake-calls.py [--src DIR] [--staged] [--all]
   --src DIR   document root (default: container/src auto-detected)
   --staged    only git-staged files
-  --all       same as default (all *.php under src)
+  --all       same as default (all *.php under src that git does not ignore)
 
 Exit: 0 = no ERROR findings, 1 = at least one (warnings never fail).
 """
@@ -33,6 +33,16 @@ import subprocess
 import sys
 
 ENGINE_DIRS = ()  # empty: discovered per tree by engine_dirs()
+
+
+# Variables git sets for hooks (GIT_DIR during a commit): they would point
+# check-ignore at the repository running the hook, not the one -C names.
+GIT_LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX")
+
+
+def git_env() -> dict[str, str]:
+    """The environment without git's repository variables, so git -C finds the repository itself."""
+    return {key: value for key, value in os.environ.items() if key not in GIT_LOCATION}
 
 
 def engine_dirs(src):
@@ -105,7 +115,32 @@ def list_files(src, staged):
         for fn in files:
             if fn.endswith(".php"):
                 found.append(os.path.join(root, fn))
-    return found
+    ignored = git_ignored(src, found)
+    return [f for f in found if f not in ignored]
+
+
+def git_ignored(src, paths):
+    """The untracked paths git ignores (backup copies, "* copy*" folders).
+
+    None outside a git work tree. Paths go to git as absolute paths, so the
+    answer does not depend on the working directory.
+    """
+    if not paths:
+        return set()
+    absolute = {os.path.abspath(p): p for p in paths}
+    try:
+        result = subprocess.run(
+            ["git", "-C", src, "check-ignore", "--stdin", "-z"],
+            env=git_env(),
+            input="\0".join(absolute).encode("utf-8") + b"\0",
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return set()
+    if result.returncode not in (0, 1):  # 128: not a git work tree
+        return set()
+    return {absolute[p] for p in result.stdout.decode("utf-8").split("\0") if p in absolute}
 
 
 def main(argv):

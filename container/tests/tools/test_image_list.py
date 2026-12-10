@@ -1,4 +1,4 @@
-# version 0.1.0
+# version 0.2.1
 """Tests for tools/images/image_list.py on small tmp_path trees.
 
 No real images are needed: the files are a few bytes and only their name,
@@ -21,6 +21,13 @@ import image_list as il  # pylint: disable=wrong-import-position,import-error  #
 
 SCRIPT = TOOLS / "images" / "image_list.py"
 FAKE = "0" * 40
+
+
+@pytest.fixture(autouse=True)
+def _no_hook_git_variables(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A commit runs the hooks with GIT_DIR set; the test repositories must not inherit it."""
+    for name in ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX"):
+        monkeypatch.delenv(name, raising=False)
 
 
 def _image(path: Path, content: bytes) -> Path:
@@ -202,3 +209,33 @@ def test_cli_script_hook_exit_code(tmp_path):
     assert subprocess.run([*command, "--hook"], capture_output=True, text=True, check=False).returncode == 0
     _image(tmp_path / "src" / "b.png", b"changed again")
     assert subprocess.run([*command, "--hook"], capture_output=True, text=True, check=False).returncode == 1
+
+
+def _git_tree(tmp_path: Path, gitignore: str) -> Path:
+    """A git work tree at tmp_path whose src holds images ignored for several reasons."""
+    subprocess.run(["git", "init", "-q", str(tmp_path)], check=True)
+    (tmp_path / ".gitignore").write_text(gitignore, encoding="utf-8")
+    src = tmp_path / "src"
+    _image(src / "keep.png", b"site image")
+    _image(src / "pics" / "photo.JPG", b"site photo")
+    _image(src / "old copy" / "photo.jpg", b"editor copy")
+    _image(src / "__MACOSX" / "pics" / "._photo.jpg", b"mac junk")
+    _image(src / "pics" / "photo.jpg~", b"not an image name")
+    return src
+
+
+IMAGE_RULES = "*.[jJ][pP][gG]\n*.[pP][nN][gG]\n"
+
+
+def test_images_ignored_for_another_reason_are_left_out(tmp_path):
+    _git_tree(tmp_path, "* copy*\n__MACOSX/\n._*\n" + IMAGE_RULES)
+    assert _run(tmp_path, "--write") == 0
+    listed = [line.split(maxsplit=2)[2] for line in (tmp_path / "image-files.txt").read_text(encoding="utf-8").splitlines()[2:]]
+    assert listed == ["keep.png", "pics/photo.JPG"]
+
+
+def test_images_ignored_only_by_extension_stay_listed(tmp_path):
+    _git_tree(tmp_path, IMAGE_RULES)
+    assert _run(tmp_path, "--write") == 0
+    listed = [line.split(maxsplit=2)[2] for line in (tmp_path / "image-files.txt").read_text(encoding="utf-8").splitlines()[2:]]
+    assert listed == ["__MACOSX/pics/._photo.jpg", "keep.png", "old copy/photo.jpg", "pics/photo.JPG"]

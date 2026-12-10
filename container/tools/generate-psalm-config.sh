@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# version 0.1.0
+# version 0.2.0
 # Write container/psalm.xml: the Psalm settings for a site whose pages pull
 # their functions and variables in with include and require_once.
 #
@@ -7,6 +7,8 @@
 # and on such a site most findings are about the includes, not the code:
 #   - UndefinedFunction for every function of an included file: psalm
 #     treats functions as global only with allFunctionsGlobal="true".
+#   - UndefinedConstant for every constant an included file defines with
+#     define(): the same for constants, allConstantsGlobal="true".
 #   - UndefinedGlobalVariable for every variable a page uses that an included
 #     file sets: psalm does not follow includes, so this check is turned off.
 #     Inside a function a variable that is not set is still reported
@@ -39,6 +41,7 @@ cat > "$tmp" <<'EOF'
 <psalm
     errorLevel="4"
     allFunctionsGlobal="true"
+    allConstantsGlobal="true"
     findUnusedCode="false"
     findUnusedBaselineEntry="false"
     xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
@@ -58,6 +61,7 @@ import sys
 import xml.etree.ElementTree as ET
 root = ET.parse(sys.argv[1]).getroot()
 assert root.get('allFunctionsGlobal') == 'true', root.attrib
+assert root.get('allConstantsGlobal') == 'true', root.attrib
 print('XML valid.')
 " "$tmp"
 chmod 644 "$tmp"

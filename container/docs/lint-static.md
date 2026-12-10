@@ -38,7 +38,7 @@ commit:
 | File | Written by | What it sets |
 |---|---|---|
 | `phpstan.neon` | `./tools/generate-phpstan-scan.sh` | `scanDirectories`: `src` plus each hidden folder with PHP (a folder walk skips dot-folders); `checkMaybeUndefinedVariables: false` |
-| `psalm.xml` | `./tools/generate-psalm-config.sh` | `allFunctionsGlobal="true"`; `UndefinedGlobalVariable` suppressed; `findUnusedCode="false"` (it would report each variable an included file sets as `UnusedVariable`) |
+| `psalm.xml` | `./tools/generate-psalm-config.sh` | `allFunctionsGlobal="true"` and `allConstantsGlobal="true"` (functions and `define()` constants of included files); `UndefinedGlobalVariable` suppressed; `findUnusedCode="false"` (it would report each variable an included file sets as `UnusedVariable`) |
 
 Both turn off the same thing: a page uses a variable an included file set,
 and the tool reports it as undefined. A variable that is not set inside a

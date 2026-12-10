@@ -47,6 +47,17 @@ class Metrica
         return $default;
     }
 
+    /**
+     * SITE_ENV, HOME and SITE_PROJECT come from the server's environment,
+     * never from the request, so Psalm's taint check may trust the path.
+     *
+     * @psalm-taint-escape input
+     */
+    private static function serverPath(string $path): string
+    {
+        return $path;
+    }
+
     /** @return list<string> */
     private static function envFileCandidates(): array
     {
@@ -54,14 +65,14 @@ class Metrica
         foreach (['SITE_ENV'] as $ptr) {
             $p = getenv($ptr);
             if (is_string($p) && $p !== '') {
-                $out[] = $p;
+                $out[] = self::serverPath($p);
             }
         }
-        if (isset($_ENV['SITE_ENV']) && is_string($_ENV['SITE_ENV']) && $_ENV['SITE_ENV'] !== '') {
-            $out[] = $_ENV['SITE_ENV'];
+        if (($_ENV['SITE_ENV'] ?? '') !== '') {
+            $out[] = self::serverPath($_ENV['SITE_ENV']);
         }
-        if (isset($_SERVER['SITE_ENV']) && is_string($_SERVER['SITE_ENV']) && $_SERVER['SITE_ENV'] !== '') {
-            $out[] = $_SERVER['SITE_ENV'];
+        if (($_SERVER['SITE_ENV'] ?? '') !== '') {
+            $out[] = self::serverPath($_SERVER['SITE_ENV']);
         }
         // Only this project's file: another site's counter must never load here.
         $home = getenv('HOME');
@@ -70,7 +81,7 @@ class Metrica
             is_string($home) && $home !== ''
             && is_string($project) && preg_match('/^[a-z0-9][a-z0-9_-]*$/', $project) === 1
         ) {
-            $out[] = $home . '/.config/' . $project . '/ftp-creds.env';
+            $out[] = self::serverPath($home . '/.config/' . $project . '/ftp-creds.env');
         }
         return $out;
     }

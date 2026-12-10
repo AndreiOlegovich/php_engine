@@ -259,6 +259,23 @@ every page), a PHP handler of the old hosting, rules nginx never reads, and
 as warnings redirects that make a plain-HTTP hop and paths of the old
 account. The gate and the commit hook run the same check.
 
+**The PHP extensions.** An old site may call a function of an extension
+that its hosting had and the local image does not, such as `easter_days()`
+(calendar). `php -l`, phpcs and PHPStan pass it; the page dies only when it
+runs. Run `php -m` on the hosting, put the list in
+`SITE_HOST_PHP_EXTENSIONS`, start the site, then
+
+```bash
+python3 container/tools/php_deps.py
+```
+
+lists every global function called and every class created with `new`
+that neither the site image's PHP nor the site defines, with its first
+file:line. An extension the hosting has goes into
+`container/containerfiles/Dockerfile.php`
+(`RUN docker-php-ext-install <name>`); one it lacks, or a name with no
+known extension, is code to change.
+
 ## 7. Find what is broken
 
 ### The pages

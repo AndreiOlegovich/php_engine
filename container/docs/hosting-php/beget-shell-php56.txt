@@ -1,0 +1,91 @@
+PHP 5.6.40 (cli) (built: Oct 21 2026 23:36:24) 
+Copyright (c) 1997-2016 The PHP Group
+Zend Engine v2.6.0, Copyright (c) 1998-2016 Zend Technologies
+    with the ionCube PHP Loader + ionCube24 v10.4.5, Copyright (c) 2002-2020, by ionCube Ltd.
+    with Zend Guard Loader v3.3, Copyright (c) 1998-2015, by Zend Technologies
+[PHP Modules]
+bcmath
+begethook
+bz2
+calendar
+Core
+ctype
+curl
+date
+dba
+dbase
+dom
+enchant
+ereg
+exif
+fileinfo
+filter
+ftp
+gd
+gettext
+gmp
+hash
+iconv
+imagick
+imap
+intl
+ionCube Loader
+json
+ldap
+libxml
+magickwand
+mbstring
+mcrypt
+memcache
+memcached
+mhash
+mongo
+mssql
+mysql
+mysqli
+mysqlnd
+odbc
+openssl
+pcre
+PDO
+PDO_Firebird
+pdo_mysql
+PDO_ODBC
+pdo_pgsql
+pdo_sqlite
+pgsql
+phalcon
+Phar
+posix
+pspell
+redis
+Reflection
+session
+shmop
+SimpleXML
+soap
+sockets
+SPL
+sqlite3
+standard
+sysvmsg
+sysvsem
+sysvshm
+tideways
+tidy
+timezonedb
+tokenizer
+uploadprogress
+wddx
+xml
+xmlreader
+xmlrpc
+xmlwriter
+xsl
+Zend Guard Loader
+zip
+zlib
+
+[Zend Modules]
+Zend Guard Loader
+the ionCube PHP Loader + ionCube24

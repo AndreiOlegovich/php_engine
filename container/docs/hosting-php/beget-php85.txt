@@ -1,0 +1,83 @@
+PHP 8.5.13 (cli) (built: Nov 20 2026 12:04:30) (NTS)
+Copyright (c) The PHP Group
+Zend Engine v4.5.13, Copyright (c) Zend Technologies
+    with Zend OPcache v8.5.13, Copyright (c), by Zend Technologies
+    with begethook v0.3.9.13, beget, by beget
+[PHP Modules]
+bcmath
+begethook
+bz2
+calendar
+Core
+ctype
+curl
+date
+dba
+dbase
+dom
+enchant
+exif
+fileinfo
+filter
+ftp
+gd
+gettext
+gmp
+hash
+iconv
+igbinary
+imagick
+imap
+intl
+json
+ldap
+lexbor
+libxml
+mbstring
+mongodb
+mysqli
+mysqlnd
+odbc
+openssl
+pcre
+PDO
+pdo_mysql
+PDO_ODBC
+pdo_pgsql
+pdo_sqlite
+pgsql
+Phar
+posix
+pspell
+random
+redis
+Reflection
+session
+shmop
+SimpleXML
+soap
+sockets
+sodium
+SPL
+sqlite3
+standard
+sysvmsg
+sysvsem
+sysvshm
+tideways_xhprof
+tidy
+timezonedb
+tokenizer
+uri
+xml
+xmlreader
+xmlrpc
+xmlwriter
+xsl
+Zend OPcache
+zip
+zlib
+
+[Zend Modules]
+Zend OPcache
+begethook

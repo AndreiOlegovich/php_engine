@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version 0.2.0
+# version 0.2.1
 """Find the PHP functions and classes a site uses that its PHP lacks.
 
 An imported site may call a function of an extension that its old hosting had
@@ -201,7 +201,9 @@ def extension_list(text: str) -> set[str]:
     for part in parts:
         name = part.lower()
         if name and not name.startswith("["):
-            names.add(ALIASES.get(name, name))
+            # A module of several words with no alias ("ionCube Loader") is
+            # one word in the profile's space separated list.
+            names.add(re.sub(r"\s+", "_", ALIASES.get(name, name)))
     # "Zend OPcache" in a one-line list comes in two words.
     if {"zend", "opcache"} <= names:
         names.discard("zend")

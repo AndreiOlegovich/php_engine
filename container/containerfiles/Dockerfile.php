@@ -8,6 +8,11 @@ FROM php:${PHP_VER}-apache
 # Enable Apache rewrite module
 RUN a2enmod rewrite
 
+# PHP's calendar extension: easter_days(), cal_days_in_month() and the rest.
+# Shared hosting builds it in; the official php image leaves it out, so a
+# page that works on the host would die here with an undefined function.
+RUN docker-php-ext-install calendar
+
 # Set ServerName to suppress warning
 RUN echo "ServerName localhost" >> /etc/apache2/apache2.conf
 

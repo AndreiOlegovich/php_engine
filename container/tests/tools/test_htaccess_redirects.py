@@ -1,4 +1,4 @@
-# version 0.2.1
+# version 0.3.0
 """Tests for tools/htaccess_redirects.py (no Apache needed)."""
 
 import subprocess
@@ -96,3 +96,20 @@ def test_repo_htaccess_has_no_old_style_redirects():
     text = htaccess.read_text(encoding="utf-8")
     assert not [line for line in text.splitlines() if line.startswith(("Redirect ", "RedirectMatch "))]
     assert len([rule for rule in hr.parse(text) if rule.is_redirect]) > 1000
+
+
+def test_filter_drops_redirected_paths_and_keeps_the_rest(tmp_path: Path) -> None:
+    htaccess = tmp_path / ".htaccess"
+    htaccess.write_text(NEW_FORM + OLD_FORM, encoding="utf-8")
+    lines = "/user_profile/x.php\ta\n/kept.php\tb\n/private/key.php\tc\n/\td\n"
+    result = subprocess.run(
+        [sys.executable, str(TOOLS / "htaccess_redirects.py"), "filter", str(htaccess)],
+        input=lines,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == 0
+    assert result.stdout == "/kept.php\tb\n/\td\n"
+    assert "skipped /user_profile/x.php" in result.stderr
+    assert "(404)" in result.stderr

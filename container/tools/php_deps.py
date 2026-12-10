@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version 0.1.0
+# version 0.2.0
 """Find the PHP functions and classes a site uses that its PHP lacks.
 
 An imported site may call a function of an extension that its old hosting had
@@ -17,10 +17,18 @@ the site lost.
   python3 container/tools/php_deps.py --host-extensions "$(ssh host php -m)"
 
 SITE_HOST_PHP_EXTENSIONS in container/site-profile.env holds the extensions
-of the hosting the site goes to (php -m there; a phpinfo() page lists them
-too). With it the report says whether the hosting has each missing extension
-(then add it to container/containerfiles/Dockerfile.php) and which extensions
-the image has and the hosting does not.
+of the hosting the site goes to, and SITE_HOST_PHP_VERSION its PHP version.
+Take both from the PHP the site runs, not from the shell's php: a hosting
+keeps several versions side by side, the panel picks the site's one, and the
+php command over SSH is often the server's default, an older version. Run
+that version by its path there (ls -d /usr/local/php*/bin/php, or which -a
+php, lists them) with -v and -m; a phpinfo() page shows the same. The
+onboarding step "php" (container/tools/onboard.sh FILE) reads that output and
+writes both lines. With them the report says whether the hosting has each
+missing extension (then add it to container/containerfiles/Dockerfile.php),
+which extensions the image has and the hosting does not, and whether the
+image runs another PHP version than the hosting. "unknown" in either line
+means not known yet.
 
 Git-ignored files are not read: they are not deployed. Outside a git work
 tree every .php file is read.
@@ -200,6 +208,32 @@ def extension_list(text: str) -> set[str]:
     return names
 
 
+HOST_PHP_VERSION = re.compile(r"^PHP (\d+\.\d+)\.\d+", re.MULTILINE)
+
+
+def host_php(text: str) -> tuple[str, set[str]]:
+    """The PHP version (major.minor, "" if absent) and extensions of php -v and php -m output.
+
+    The two outputs may come in one text, in either order. Only the lines of
+    the [PHP Modules] section count as extensions, so the version banner is
+    no extension; a text without that header is read as a plain list.
+    """
+    version = HOST_PHP_VERSION.search(text)
+    lines = text.splitlines()
+    if "[PHP Modules]" in lines:
+        start = lines.index("[PHP Modules]") + 1
+        end = next((i for i in range(start, len(lines)) if lines[i].startswith("[")), len(lines))
+        extensions = extension_list("\n".join(lines[start:end]) + "\n")
+    else:
+        extensions = set() if version else extension_list(text)
+    return (version.group(1) if version else ""), extensions
+
+
+def known(value: str) -> bool:
+    """A profile value that says something: neither empty nor "unknown"."""
+    return bool(value.strip()) and value.strip().lower() != "unknown"
+
+
 def function_hint(name: str) -> str:
     if name in REMOVED:
         return f"nothing: {REMOVED[name]}"
@@ -267,11 +301,16 @@ def missing_of(result: dict[str, Any]) -> list[Missing]:
     return found
 
 
-def report(result: dict[str, Any], image: str, host: set[str] | None) -> int:
+def report(result: dict[str, Any], image: str, host: set[str] | None, host_version: str = "") -> int:
     """Print the report; the exit code: 0 nothing missing, 1 something is."""
     image_extensions = extension_list("\n".join(result["extensions"]) + "\n")
     found = missing_of(result)
     print(f"{result['files']} PHP files read in {image} (PHP {result['php']})")
+    image_version = ".".join(str(result["php"]).split(".")[:2])
+    if host_version and host_version != image_version:
+        print(f'WARNING: the hosting runs PHP {host_version}, the image PHP {image_version}: set SITE_PHP_VERSION="{host_version}"')
+        print("  in container/site-profile.env and rebuild, or switch the site's PHP in the hosting panel,")
+        print("  so the local checks run the PHP the site runs")
     if result["unreadable"]:
         print(f"  {result['unreadable']} could not be read or tokenized (php -l reports them)")
     if not found:
@@ -320,7 +359,9 @@ def main(argv: list[str] | None = None) -> int:
         print(f"ERROR: no image {image}; build it with: (cd container && docker compose build php-apache)", file=sys.stderr)
         return 2
     host_text = args.host_extensions if args.host_extensions is not None else profile.get("SITE_HOST_PHP_EXTENSIONS", "")
-    host = extension_list(host_text) if host_text.strip() else None
+    host = extension_list(host_text) if known(host_text) else None
+    host_version = profile.get("SITE_HOST_PHP_VERSION", "")
+    host_version = host_version.strip() if known(host_version) else ""
     files = php_files(args.src)
     if not files:
         print(f"no .php files under {args.src}")
@@ -330,7 +371,7 @@ def main(argv: list[str] | None = None) -> int:
     except (RuntimeError, subprocess.TimeoutExpired, json.JSONDecodeError) as exc:
         print(f"ERROR: the scan failed: {exc}", file=sys.stderr)
         return 2
-    return report(result, image, host)
+    return report(result, image, host, host_version)
 
 
 if __name__ == "__main__":

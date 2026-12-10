@@ -97,14 +97,17 @@ ways through them, all from the project folder:
 1. **`container/tools/auto_onboard.sh`** (recommended) runs all of them in one
    go. It prints each command before it runs it, and stops to ask when it
    needs you: the old site's folder, the profile lines the pages suggest
-   (write them, edit the file yourself, or stop), the site's public address,
-   and whether to make the first commit. Run it again after a stop: it goes
+   (write them, edit the file yourself, or stop), the hosting and the
+   `php -v` and `php -m` output of its PHP, the site's public address, and
+   whether to make the first commit. Run it again after a stop: it goes
    on where the project is. At the fixers of section 8, **a** runs all six
    and accepts what they change. `auto_onboard.sh --yes` answers yes to every
    yes-or-no question itself and says so, except undo and the first commit;
-   the folder, the hosting and the address are still asked.
+   the folder, the hosting, its PHP output and the address are still asked.
 2. **`container/tools/onboard.sh`** runs one step and prints the next; the
-   copy step takes the folder: `container/tools/onboard.sh /path/to/old-site/`.
+   copy step takes the folder: `container/tools/onboard.sh /path/to/old-site/`,
+   the php step the file with the hosting's PHP output:
+   `container/tools/onboard.sh host-php.txt`.
 3. **By hand**: sections 4 to 10 give every command.
 
 Both scripts are names for `container/tools/onboard.py` (Python, standard
@@ -259,11 +262,34 @@ every page), a PHP handler of the old hosting, rules nginx never reads, and
 as warnings redirects that make a plain-HTTP hop and paths of the old
 account. The gate and the commit hook run the same check.
 
-**The PHP extensions.** An old site may call a function of an extension
-that its hosting had and the local image does not, such as `easter_days()`
-(calendar). `php -l`, phpcs and PHPStan pass it; the page dies only when it
-runs. Run `php -m` on the hosting, put the list in
-`SITE_HOST_PHP_EXTENSIONS`, start the site, then
+**The PHP version and extensions of the hosting.** An old site may call a
+function of an extension that its hosting had and the local image does not,
+such as `easter_days()` (calendar). `php -l`, phpcs and PHPStan pass it; the
+page dies only when it runs. And the local checks only mean something when
+the image runs the PHP version the site runs.
+
+Take both from the PHP the site runs, not from the shell's `php`. A hosting
+keeps several PHP versions side by side; its panel gives the site one of
+them, and the `php` command over SSH is often the server's default, an older
+version. On one shared hosting the panel said 8.5 while `php -v` over SSH
+said 8.2: the extension list from that shell lacked `lexbor` and `uri` and
+still listed `imap`, which PHP 8.4 had dropped. So list the versions there
+and run the site's one by its path:
+
+```bash
+ls -d /usr/local/php*/bin/php      # or: which -a php
+/usr/local/php85/bin/php -v > host-php.txt && /usr/local/php85/bin/php -m >> host-php.txt
+```
+
+Without SSH, a `phpinfo()` page shows both; delete it right after. Copy
+`host-php.txt` into the project root; the onboarding's php step reads it:
+
+```bash
+container/tools/onboard.sh host-php.txt
+```
+
+It writes `SITE_HOST_PHP_VERSION` and `SITE_HOST_PHP_EXTENSIONS`, warns when
+the version is not the local `SITE_PHP_VERSION`, and runs
 
 ```bash
 python3 container/tools/php_deps.py
@@ -274,7 +300,10 @@ that neither the site image's PHP nor the site defines, with its first
 file:line. An extension the hosting has goes into
 `container/containerfiles/Dockerfile.php`
 (`RUN docker-php-ext-install <name>`); one it lacks, or a name with no
-known extension, is code to change.
+known extension, is code to change. While the hosting is not reachable,
+`container/tools/onboard.sh unknown` skips the step; run it again later.
+`container/docs/hosting-php/` keeps outputs taken on known hostings, a
+starting value until your own.
 
 ## 7. Find what is broken
 

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version 0.1.0
+# version 0.2.1
 """Track the image files under container/src in a committed text file.
 
 .gitignore leaves the images out of git, so git never shows them, and a
@@ -43,6 +43,7 @@ from __future__ import annotations
 import argparse
 import hashlib
 import os
+import subprocess
 import sys
 import tempfile
 from dataclasses import dataclass
@@ -70,6 +71,16 @@ class Image:
 
     sha1: str
     size: int
+
+
+# Variables git sets for hooks (GIT_DIR during a commit): they would point
+# check-ignore at the repository running the hook, not the one -C names.
+GIT_LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX")
+
+
+def git_env() -> dict[str, str]:
+    """The environment without git's repository variables, so git -C finds the repository itself."""
+    return {key: value for key, value in os.environ.items() if key not in GIT_LOCATION}
 
 
 def _is_image_name(name: str) -> bool:
@@ -140,11 +151,47 @@ def render_cache(entries: dict[str, Image], stats: dict[str, CacheKey]) -> str:
     return "".join(lines)
 
 
+PROBE_EXTENSION = "image-list-probe"
+
+
+def ignored_for_other_reasons(src: Path, rels: list[str]) -> set[str]:
+    """The images git ignores for a reason other than their image extension.
+
+    .gitignore drops every image by extension, so asking git about the image
+    itself says nothing. Git is asked about the same path with the extension
+    swapped instead: when that path is still ignored, a folder rule (a
+    "* copy*" folder, backup/) or a name rule (Mac "._*" junk) drops it, and the
+    image is no site image. Outside a git work tree nothing is skipped.
+    """
+    probes = {rel.rsplit(".", 1)[0] + "." + PROBE_EXTENSION: rel for rel in rels}
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(src), "check-ignore", "--stdin", "-z"],
+            env=git_env(),
+            input="\0".join(probes).encode("utf-8") + b"\0",
+            capture_output=True,
+            check=False,
+        )
+    except OSError:
+        return set()
+    if result.returncode not in (0, 1):  # 128: not a git work tree
+        return set()
+    return {probes[path] for path in result.stdout.decode("utf-8").split("\0") if path in probes}
+
+
 def collect(src: Path, cache: Cache | None) -> tuple[dict[str, Image], dict[str, CacheKey]]:
-    """Every image under src with its size and sha1, plus the stat keys for the cache."""
+    """Every image under src with its size and sha1, plus the stat keys for the cache.
+
+    Images git ignores for a reason other than their extension are left out:
+    see ignored_for_other_reasons.
+    """
     entries: dict[str, Image] = {}
     stats: dict[str, CacheKey] = {}
-    for rel, size, mtime_ns, path in scan(src):
+    found = scan(src)
+    skipped = ignored_for_other_reasons(src, [item[0] for item in found])
+    for rel, size, mtime_ns, path in found:
+        if rel in skipped:
+            continue
         stats[rel] = (size, mtime_ns)
         hit = cache.get(rel) if cache is not None else None
         sha1 = hit[2] if hit is not None and hit[0] == size and hit[1] == mtime_ns else sha1_of(path)

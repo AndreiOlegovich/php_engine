@@ -1,4 +1,4 @@
-# version 0.0.5
+# version 0.0.6
 """Terminal progress for long runs (the suite lives here).
 
 Default: print `tested N/TOTAL urls` every 100 tests (stdout, flushed,
@@ -8,7 +8,21 @@ run_test.sh), not from here.
 """
 
 # pylint: disable=invalid-name
+import pytest
+
 _state = {"tested": 0, "total": 0}
+
+# Variables git sets for hooks (GIT_DIR during a commit). A test that runs
+# git init, add or config in a tmp folder would write into the repository
+# running the hook instead: its index, even core.bare and user.name.
+GIT_LOCATION = ("GIT_DIR", "GIT_WORK_TREE", "GIT_INDEX_FILE", "GIT_COMMON_DIR", "GIT_PREFIX", "GIT_OBJECT_DIRECTORY")
+
+
+@pytest.fixture(autouse=True)
+def _no_outer_git_repository(monkeypatch):
+    """Every test, and every git it starts, finds its repository by its own folder."""
+    for name in GIT_LOCATION:
+        monkeypatch.delenv(name, raising=False)
 
 
 def pytest_collection_modifyitems(items):

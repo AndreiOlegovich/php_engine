@@ -1,4 +1,4 @@
-# version 0.1.0
+# version 0.2.0
 """Tests for tools/htaccess_hosting.py: an .htaccess against its target hosting."""
 
 from __future__ import annotations
@@ -79,6 +79,14 @@ def test_warnings_do_not_break(tmp_path: Path) -> None:
     assert not [item for item in found if item.breaks]
     kinds = " ".join(item.problem for item in found)
     assert "plain-HTTP hop" in kinds and "absolute path of a hosting account" in kinds and "static file" in kinds
+
+
+@pytest.mark.parametrize("hosting", ["beget", "dreamhost", "apache-tls"])
+def test_an_error_document_with_a_full_url_is_a_warning(tmp_path: Path, hosting: str) -> None:
+    src = site(tmp_path, "ErrorDocument 404 https://example.com/404.php\nErrorDocument 403 /403.php\n")
+    found = [item for item in hh.target_problems(src, hh.HOSTINGS[hosting]) if "302" in item.problem]
+    assert [(item.line, item.breaks) for item in found] == [(1, False)]
+    assert "ErrorDocument 404 /404.php" in found[0].fix
 
 
 def test_the_hints_name_the_hosting_the_files_were_written_for(tmp_path: Path) -> None:

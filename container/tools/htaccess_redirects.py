@@ -35,7 +35,9 @@ SITE_PREFIX = "%{ENV:SITE_SCHEME}://%{HTTP_HOST}"
 _ARG = r'("(?:[^"\\]|\\.)*"|\S+)'
 _COND = re.compile(rf"^\s*RewriteCond\s+%{{REQUEST_URI}}\s+{_ARG}\s*$")
 _RULE = re.compile(rf"^\s*RewriteRule\s+\^\s+{_ARG}\s+\[([^\]]*)\]\s*$")
-_REDIRECT = re.compile(rf"^\s*Redirect\s+(\d{{3}})\s+{_ARG}\s+{_ARG}\s*$")
+_REDIRECT = re.compile(rf"^\s*Redirect\s+(?:(\d{{3}}|permanent|temp|seeother)\s+)?{_ARG}\s+{_ARG}\s*$", re.IGNORECASE)
+# The status words of Redirect, and a Redirect without status (302).
+_STATUS_WORDS = {"permanent": 301, "temp": 302, "seeother": 303, None: 302}
 _REDIRECT_MATCH = re.compile(rf"^\s*RedirectMatch\s+(\d{{3}})\s+{_ARG}(?:\s+{_ARG})?\s*$")
 _STATUS = re.compile(r"(?:^|,)\s*R=(\d{3})\s*(?:,|$)")
 
@@ -90,7 +92,9 @@ def parse(text: str) -> list[Rule]:
                 rules.append(Rule(number, pending, target, int(status.group(1))))
         elif match := _REDIRECT.match(line):
             prefix, target = unquote(match.group(2)), unquote(match.group(3))
-            rules.append(Rule(number, prefix_pattern(prefix), target, int(match.group(1))))
+            code = match.group(1)
+            word = code.lower() if code else None
+            rules.append(Rule(number, prefix_pattern(prefix), target, int(code) if code and code.isdigit() else _STATUS_WORDS[word]))
         elif match := _REDIRECT_MATCH.match(line):
             target = unquote(match.group(3)) if match.group(3) else None
             rules.append(Rule(number, unquote(match.group(2)), target, int(match.group(1))))

@@ -1,4 +1,4 @@
-# version 0.1.1
+# version 0.2.0
 """Tool runners: phpstan, psalm, phpcs/phpcbf (+ phpcs re-check)."""
 
 from __future__ import annotations
@@ -20,21 +20,44 @@ from .ruleset import print_ruleset_excludes, stripped_ruleset
 # graph stays acyclic: fix_fallback -> config only.
 
 
+def phpstan_memory_limit() -> str:
+    """The phpstan --memory-limit: PHPSTAN_MEMORY_LIMIT, default 2G.
+
+    PHP's default of 128M kills the phpstan workers on a large site, and
+    phpstan then reports the crash as "Found 1 error".
+    """
+    return os.environ.get("PHPSTAN_MEMORY_LIMIT") or "2G"
+
+
 def run_phpstan(cfg: Config, paths: list[str]) -> int:
     """Run phpstan analyse at the configured level; return exit code."""
+    if not os.path.isfile(os.path.join(cfg.app_root, "phpstan.neon")):
+        print(
+            "NOTE: no phpstan.neon: run ./tools/generate-phpstan-scan.sh first, or most findings are symbols PHPStan cannot see.",
+            file=sys.stderr,
+        )
     args = ["analyse"]
     if cfg.verbose:
         args.append("-v")
-    args.extend(["--level", cfg.level, "--", *paths])
+    args.extend([f"--memory-limit={phpstan_memory_limit()}", "--level", cfg.level, "--", *paths])
     return docker_php_run(cfg, "/tools/phpstan.phar", args)
 
 
 def run_psalm(cfg: Config, paths: list[str]) -> int:
-    """Run psalm with a generated minimal config; return exit code."""
+    """Run psalm with the project's psalm.xml, or a minimal one; return exit code."""
     with tempfile.TemporaryDirectory() as psalm_cfg:
-        with open(os.path.join(psalm_cfg, "psalm.xml"), "w", encoding="utf-8") as fh:
-            fh.write(f'<?xml version="1.0"?>\n<psalm errorLevel="4" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n  xmlns="https://getpsalm.org/schema/config">\n  <projectFiles>\n    <directory name="/app/{cfg.src_dir}" />\n  </projectFiles>\n</psalm>\n')
-        args = ["--no-cache", "--config=/psalmcfg/psalm.xml"]
+        if os.path.isfile(os.path.join(cfg.app_root, "psalm.xml")):
+            # Read in place, so its relative paths resolve under /app.
+            config = "/app/psalm.xml"
+        else:
+            print(
+                "NOTE: no psalm.xml: run ./tools/generate-psalm-config.sh first, or psalm reports every variable an included file sets.",
+                file=sys.stderr,
+            )
+            config = "/psalmcfg/psalm.xml"
+            with open(os.path.join(psalm_cfg, "psalm.xml"), "w", encoding="utf-8") as fh:
+                fh.write(f'<?xml version="1.0"?>\n<psalm errorLevel="4" allFunctionsGlobal="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"\n  xmlns="https://getpsalm.org/schema/config">\n  <projectFiles>\n    <directory name="/app/{cfg.src_dir}" />\n  </projectFiles>\n</psalm>\n')
+        args = ["--no-cache", f"--config={config}"]
         if cfg.verbose:
             args.append("--show-info=true")
         args.extend(["--", *paths])

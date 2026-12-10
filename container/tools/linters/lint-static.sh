@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# version 0.3.1
+# version 0.4.0
 # Static analysis / code style for PHP via one-off Docker images.
 #
 # No host installs, no composer, no vendor/: tools run as versioned PHARs
@@ -54,6 +54,15 @@
 #   --committed     git-tracked files under --src (git ls-files).
 #   --staged        staged changes under --src (git diff --cached).
 #   --all           all *.php under --src (minus deploy junk).
+#
+# Config files (in container/, next to phpcs.xml):
+#   phpstan.neon    written by ./tools/generate-phpstan-scan.sh: where the
+#                   classes and functions are (scanDirectories). Without it
+#                   a NOTE is printed and most findings are unknown symbols.
+#   psalm.xml       written by ./tools/generate-psalm-config.sh. Without it
+#                   a minimal config is generated per run, with a NOTE.
+#   PHPSTAN_MEMORY_LIMIT  passed as phpstan --memory-limit (default 2G); the
+#                   PHP default of 128M crashes phpstan on a large site.
 #
 # Tool options:
 #   --tool T        phpstan (default), psalm, phpcs. Repeatable / comma list.
@@ -213,6 +222,7 @@ FILES_LIST=()
 POSITIONAL=()
 
 PHP_IMAGE="${PHP_ENGINE_STATIC_PHP_IMAGE:-php:8.5-cli}"
+PHPSTAN_MEMORY_LIMIT="${PHPSTAN_MEMORY_LIMIT:-2G}"
 TOOL_CACHE="${PHP_ENGINE_STATIC_TOOL_CACHE:-$HOME/.cache/php_engine-tools}"
 FAILED_TO_FIX_LOG="${FAILED_TO_FIX_LOG:-log}"
 PHPSTAN_URL="https://github.com/phpstan/phpstan/releases/latest/download/phpstan.phar"
@@ -856,26 +866,39 @@ for _t in "${TOOLS_LIST[@]}"; do
       # Progress bar on by default; -v adds tool verbose output.
       _extra=()
       [ "$VERBOSE" -eq 1 ] && _extra=(-v)
+      # Without a config PHPStan cannot see the classes and functions the
+      # pages pull in with require_once, and reports each one as unknown.
+      [ -f "$APP_ROOT/phpstan.neon" ] \
+        || echo "NOTE: no phpstan.neon: run ./tools/generate-phpstan-scan.sh first, or most findings are symbols PHPStan cannot see." >&2
+      # The default PHP limit (128M) kills the workers on a large site, and
+      # PHPStan then reports the crash as "Found 1 error".
       docker run --rm --name "$(project_container php-static)" -v "$APP_ROOT:/app" -w /app -v "$TOOL_CACHE:/tools:ro" \
         "$PHP_IMAGE" php /tools/phpstan.phar analyse \
-        "${_extra[@]}" --level="$LEVEL" -- "${PATHS[@]}"
+        "${_extra[@]}" --memory-limit="$PHPSTAN_MEMORY_LIMIT" --level="$LEVEL" -- "${PATHS[@]}"
       ;;
     psalm)
-      # Psalm needs a config file: generate a minimal one per run (outside
-      # the repo) pointing at the analyzed tree inside the container.
+      # The project's psalm.xml (./tools/generate-psalm-config.sh) when there
+      # is one, read in place so its relative paths resolve under /app;
+      # otherwise a minimal config generated per run, outside the repo.
       PSALM_CFG="$(mktemp -d)"
       _extra=()
       [ "$VERBOSE" -eq 1 ] && _extra=(--show-info=true)
-      printf '%s\n' '<?xml version="1.0"?>' \
-        '<psalm errorLevel="4" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' \
-        '  xmlns="https://getpsalm.org/schema/config">' \
-        '  <projectFiles>' \
-        "    <directory name=\"/app/$SRC_DIR\" />" \
-        '  </projectFiles>' \
-        '</psalm>' > "$PSALM_CFG/psalm.xml"
+      if [ -f "$APP_ROOT/psalm.xml" ]; then
+        _psalm_config=/app/psalm.xml
+      else
+        echo "NOTE: no psalm.xml: run ./tools/generate-psalm-config.sh first, or psalm reports every variable an included file sets." >&2
+        _psalm_config=/psalmcfg/psalm.xml
+        printf '%s\n' '<?xml version="1.0"?>' \
+          '<psalm errorLevel="4" allFunctionsGlobal="true" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"' \
+          '  xmlns="https://getpsalm.org/schema/config">' \
+          '  <projectFiles>' \
+          "    <directory name=\"/app/$SRC_DIR\" />" \
+          '  </projectFiles>' \
+          '</psalm>' > "$PSALM_CFG/psalm.xml"
+      fi
       docker run --rm --name "$(project_container php-static)" -v "$APP_ROOT:/app" -w /app -v "$TOOL_CACHE:/tools:ro" \
         -v "$PSALM_CFG:/psalmcfg:ro" \
-        "$PHP_IMAGE" php /tools/psalm.phar --no-cache --config=/psalmcfg/psalm.xml \
+        "$PHP_IMAGE" php /tools/psalm.phar --no-cache --config="$_psalm_config" \
         "${_extra[@]}" -- "${PATHS[@]}"
       ;;
     phpcs)

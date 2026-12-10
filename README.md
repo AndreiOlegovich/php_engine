@@ -363,6 +363,11 @@ show what changed, and `git add -- container/src` accepts it.
    `container/tools/linters/find-malformed-urls.sh --all --src src`, fixed by
    hand.
 
+7. **The PHPStan and Psalm configs**, so both tools see what the pages
+   include: `(cd container && tools/generate-phpstan-scan.sh && tools/generate-psalm-config.sh)`.
+   `onboard.py` writes them in its gate step; `container/docs/lint-static.md`
+   says what each one sets.
+
 Then run `container/tools/new-project.sh --check` again until it prints
 `All checks passed.` What each check means and how to fix it is in
 `container/docs/site-checks.md`.

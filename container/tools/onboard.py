@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version 0.2.0
+# version 0.3.0
 """Onboard a project that new-project.sh made: README.md, sections 4 to 10.
 
 Three ways through the same steps:
@@ -28,8 +28,8 @@ runs, so a step done by hand counts too:
   hosting   SITE_HOSTING is not set: the hosting the site is uploaded to (ARG:
             its name), then htaccess_hosting.py checks .htaccess against it
   gate      no commit yet: first README section 8 (modes, old sitemaps, the
-            fixers one by one), then new-project.sh --check, then the first
-            commit of README section 9
+            PHPStan and Psalm configs, the fixers one by one), then
+            new-project.sh --check, then the first commit of README section 9
   sitemap   no container/src/sitemap.xml: generate-sitemap.sh with SITE_URL
   tests     the page tests
 
@@ -56,6 +56,9 @@ STUB_TEXT = "Drop the pages of the new site into container/src"
 EXAMPLE_URL = "https://example.com"
 DISCOVER_REPORT = "container/reports/discover-site.txt"
 SCRIPT_SUFFIXES = (".sh", ".cgi", ".pl", ".py")
+# The configs that let PHPStan and Psalm see what the pages include, and the
+# tool that writes each one (README section 8). Written when missing.
+STATIC_CONFIGS = (("phpstan.neon", "tools/generate-phpstan-scan.sh"), ("psalm.xml", "tools/generate-psalm-config.sh"))
 # The first commit, as README section 9 gives it.
 COMMIT_PATHS = (".gitignore", ".pre-commit-config.yaml", ".python-version", "AGENTS.md", "CLAUDE.md", "opencode.jsonc", ".claude", ".opencode", "container")
 HOSTINGS = (
@@ -443,6 +446,19 @@ def print_section_8(project: Project) -> None:
     heading("end of README section 8")
 
 
+def missing_static_configs(project: Project) -> list[str]:
+    """The tools of STATIC_CONFIGS whose config is not in container/ yet."""
+    return [tool for name, tool in STATIC_CONFIGS if not (project.root / "container" / name).is_file()]
+
+
+def step_static_configs(project: Project, run: Runner) -> int:
+    """Write the PHPStan and Psalm configs that are missing; 0 when all are there."""
+    for tool in missing_static_configs(project):
+        if code := run.run([tool], cwd="container", shown=f"(cd container && {tool})"):
+            return code
+    return 0
+
+
 def step_gate(run: Runner) -> int:
     return run.run(["container/tools/new-project.sh", "--check"])
 
@@ -542,6 +558,8 @@ def one_hosting(_project: Project, run: Runner, argument: str) -> int | None:
 
 
 def one_gate(project: Project, run: Runner, _argument: str) -> int | None:
+    if step_static_configs(project, run):
+        return 1
     if not staged_src(project):
         print_gate_plan(project)
         return 0
@@ -653,6 +671,12 @@ class Walk:
         if self.choose("[y] print README section 8   [n] go on   [q] stop: ", "yn", "n") == "y":
             print_section_8(self.project)
         self.offer_modes()
+        if missing_static_configs(self.project):
+            heading("The PHPStan and Psalm configs")
+            print("They tell both tools where the site's classes and functions are, and that")
+            print("variables set by included files are not undefined. Written into container/.")
+            if step_static_configs(self.project, self.run):
+                raise Stop("A config generator failed: see the output above.", 1)
         if sitemaps := old_sitemaps(self.project):
             heading("The old sitemaps")
             print(f"The old site's sitemaps: {' '.join(p.name for p in sitemaps)}")

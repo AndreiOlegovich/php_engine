@@ -25,8 +25,45 @@ may get a newer one than the table; every run prints the version it uses
 How it runs: tools ship as versioned PHARs, cached in
 `~/.cache/php_engine-tools/` (outside the repo, never deployed), executed under
 the `php:8.5-cli` image. First run downloads missing pieces automatically;
-later runs work offline. Psalm gets a minimal config generated per run —
-no `psalm.xml` is added to the repo.
+later runs work offline.
+
+## The PHPStan and Psalm configs
+
+A site without Composer loads its functions and classes with `include` and
+`require_once`. Neither tool follows those, so without a config almost every
+finding is about the includes, not the code. Two generators write the
+configs into `container/`, and `onboard.py` runs both before the first
+commit:
+
+| File | Written by | What it sets |
+|---|---|---|
+| `phpstan.neon` | `./tools/generate-phpstan-scan.sh` | `scanDirectories`: `src` plus each hidden folder with PHP (a folder walk skips dot-folders); `checkMaybeUndefinedVariables: false` |
+| `psalm.xml` | `./tools/generate-psalm-config.sh` | `allFunctionsGlobal="true"`; `UndefinedGlobalVariable` suppressed; `findUnusedCode="false"` (it would report each variable an included file sets as `UnusedVariable`) |
+
+Both turn off the same thing: a page uses a variable an included file set,
+and the tool reports it as undefined. A variable that is not set inside a
+function, such as a page variable read in a function without `global`, is
+still reported (PHPStan "Undefined variable", Psalm `UndefinedVariable`):
+that one is null at runtime. Rerun
+`generate-phpstan-scan.sh` after adding or removing a hidden folder with PHP;
+a listed folder that is gone stops PHPStan.
+
+Without the file, `lint-static.sh` prints a `NOTE:` and goes on: PHPStan
+with no config, Psalm with a minimal one generated per run.
+
+What the configs changed on an imported site of 2,851 PHP files, at level 1:
+
+| | no config | with the config |
+|---|---|---|
+| PHPStan | 14,248 (9,408 "might not be defined", about 4,500 unknown functions and classes) | about 700: missing include files, wrong calls |
+| Psalm | 22,596 (9,001 unused variables, 6,204 undefined globals, 4,421 unknown functions) | about 2,700: dynamic properties, missing include files, wrong calls, tainted output |
+
+### Memory
+
+PHPStan runs with `--memory-limit=2G`; set `PHPSTAN_MEMORY_LIMIT` for
+another value. With PHP's default of 128M its workers die on a large site,
+and PHPStan reports the crash as `Found 1 error` ("Child process error ...
+reached configured PHP memory limit"), which reads like one finding.
 
 Shared `phpcs` config lives in `container/phpcs.xml` (used by default as
 `--standard`): PSR-12 plus `<exclude-pattern>` entries. Excluded files are
@@ -121,8 +158,8 @@ everything at once:
 
 - `phpstan` level 1 flags dynamic properties (`Access to an undefined
   property X::$y` — classes assign `$this->...` without declaring them;
-  PHP 8.2 deprecates this) and cross-file unknowns when files are
-  analyzed standalone (pass a whole dir so symbols resolve).
+  PHP 8.2 deprecates this). Unknown functions and classes mean
+  `phpstan.neon` is missing or stale: rerun `generate-phpstan-scan.sh`.
 - `psalm` additionally wants return types everywhere (`MissingReturnType`).
 - `phpcs` `PSR12` disagrees with the historical style (closing `?>` tags,
   snake_case methods, long lines) — treat as advisory unless you adopt

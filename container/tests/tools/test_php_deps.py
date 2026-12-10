@@ -1,4 +1,4 @@
-# version 0.2.0
+# version 0.2.1
 """Tests for tools/php_deps.py: the functions and classes a site uses that its PHP lacks.
 
 Regression: an imported site called easter_days() (the calendar extension),
@@ -185,3 +185,12 @@ def test_the_dreamhost_site_and_shell_php_differ_as_the_readme_says() -> None:
     site = pd.host_php((HOSTING_PHP / "dreamhost-php85.txt").read_text(encoding="utf-8"))[1]
     shell = pd.host_php((HOSTING_PHP / "dreamhost-shell-php82.txt").read_text(encoding="utf-8"))[1]
     assert site - shell == {"lexbor", "uri"} and shell - site == {"imap", "pspell"}
+
+
+def test_the_beget_site_php_is_85_and_the_shell_php_56() -> None:
+    site_version, site = pd.host_php((HOSTING_PHP / "beget-php85.txt").read_text(encoding="utf-8"))
+    shell_version, shell = pd.host_php((HOSTING_PHP / "beget-shell-php56.txt").read_text(encoding="utf-8"))
+    assert (site_version, shell_version) == ("8.5", "5.6")
+    assert {"begethook", "lexbor", "uri", "imap", "pspell"} <= site
+    assert "readline" not in site and "mysql" in shell and "mysql" not in site
+    assert {"ioncube_loader", "zend_guard_loader"} <= shell and "opcache" in site

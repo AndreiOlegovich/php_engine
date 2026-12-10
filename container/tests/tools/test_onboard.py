@@ -1,4 +1,4 @@
-# version 0.2.0
+# version 0.2.1
 """Tests for tools/onboard.py: the steps, found from the project, and the walk.
 
 The project is a tmp_path tree; Docker and the commands are replaced, so each
@@ -304,6 +304,25 @@ def test_the_php_step_takes_unknown(project: ob.Project, ran: list[list[str]]) -
     assert ob.step_php(ob.Runner(project), "unknown") == 0
     assert project.profile()["SITE_HOST_PHP_EXTENSIONS"] == "unknown"
     assert not ran
+
+
+def test_a_php_file_goes_to_the_php_step_after_unknown(project: ob.Project, ran: list[list[str]], monkeypatch: pytest.MonkeyPatch) -> None:
+    project.set_profile_line('SITE_HOST_PHP_VERSION="unknown"')
+    project.set_profile_line('SITE_HOST_PHP_EXTENSIONS="unknown"')
+    put(project.root / "host-php.txt", HOST_PHP)
+    called: list[str] = []
+    monkeypatch.setattr(ob, "current", lambda _project: called.append("current"))
+    assert ob.one_step(project, str(project.root / "host-php.txt")) == 0
+    assert not called
+    assert project.profile()["SITE_HOST_PHP_VERSION"] == "8.2"
+    assert ["python3", "container/tools/php_deps.py"] in ran
+
+
+@pytest.mark.parametrize("argument", ["unknown", "beget", "no-such-file.txt"])
+def test_other_arguments_are_no_php_file(project: ob.Project, argument: str) -> None:
+    put(project.root / "notes.txt", "no modules here\n")
+    assert not ob.php_output_file(argument)
+    assert not ob.php_output_file(str(project.root / "notes.txt"))
 
 
 def test_the_walk_asks_for_the_php_file(project: ob.Project, ran: list[list[str]], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:

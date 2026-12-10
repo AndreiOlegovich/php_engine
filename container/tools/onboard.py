@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-# version 0.4.0
+# version 0.4.1
 """Onboard a project that new-project.sh made: README.md, sections 4 to 10.
 
 Three ways through the same steps:
@@ -82,8 +82,9 @@ HOST_PHP_HOWTO = (
     "On the hosting, take the PHP the site runs, not the shell's php: the hosting panel",
     "names the site's PHP version, and the php command over SSH is often another one.",
     "List the versions there and run the site's one by its path, e.g. for 8.5:",
-    "  ls -d /usr/local/php*/bin/php      (or: which -a php)",
+    "  ls -d /usr/local/php*/bin/php /usr/local/php/cgi/*/bin/php 2>/dev/null   (or: which -a php)",
     "  /usr/local/php85/bin/php -v > host-php.txt && /usr/local/php85/bin/php -m >> host-php.txt",
+    "  (some hostings keep them as /usr/local/php/cgi/8.5/bin/php; there may be no php command at all)",
     "Without SSH, a phpinfo() page shows both (delete the page right after).",
     "Copy host-php.txt into the project root.",
 )
@@ -669,8 +670,27 @@ ONE_STEP = {
 }
 
 
+def php_output_file(argument: str) -> bool:
+    """The argument names a file with php -m output: the php step, at any point of the onboarding."""
+    if not argument or argument.strip().lower() == "unknown":
+        return False
+    path = Path(argument).expanduser()
+    if not path.is_absolute():
+        path = Path.cwd() / path
+    try:
+        return path.is_file() and "[PHP Modules]" in path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return False
+
+
 def one_step(project: Project, argument: str) -> int:
-    """The step the project is at (onboard.sh), then the one after it."""
+    """The step the project is at (onboard.sh), then the one after it.
+
+    A file with php -m output always goes to the php step: a hosting answered
+    with unknown passes that step, and its output comes later."""
+    if php_output_file(argument):
+        print("=== step: php (the file holds php -m output)")
+        return step_php(Runner(project), argument)
     state = current(project)
     print(f"=== step: {state.step}")
     code = ONE_STEP[state.step](project, Runner(project), argument)
